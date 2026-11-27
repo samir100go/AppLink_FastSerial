@@ -1,0 +1,26 @@
+{
+  "name": "fastserial-backend",
+  "version": "0.1.0",
+  "private": true,
+  "description": "FastSerial backend: receives messages from Applink (SMS, subscriptions, payments) and, later, handles bookings.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/server.js",
+    "test:callbacks": "bash scripts/test-callbacks.sh",
+    "practice-applink": "node \"$HOME/.claude/plugins/marketplaces/applink/scripts/mock-applink.mjs\" --port 8089",
+    "check:applink": "tsc && node dist/applink/check.js"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.119.2",
+    "express": "^5.3.0"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^22.20.5",
+    "typescript": "^7.0.2"
+  }
+}

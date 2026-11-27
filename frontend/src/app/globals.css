@@ -1,0 +1,56 @@
+@import "tailwindcss";
+
+/*
+  FastSerial colours and fonts, copied from the ProthomSerial template.
+  Use them in code as e.g. "bg-brand", "text-muted", "border-line".
+*/
+@theme inline {
+  /* Main terracotta red: buttons, prices, selected things */
+  --color-brand: #b94e36;
+  /* Slightly darker red for when a button is pressed */
+  --color-brand-dark: oklch(0.48 0.13 35);
+  /* Deep red text that sits on the light red background */
+  --color-brand-ink: oklch(0.42 0.11 35);
+  /* Very light red background (badges, open day boxes) */
+  --color-brand-soft: oklch(0.955 0.025 35);
+  /* Light red border around open day boxes */
+  --color-brand-line: oklch(0.86 0.05 35);
+
+  /* Warm off-white page background */
+  --color-page: #fbfaf8;
+  /* Near-black main text */
+  --color-ink: #1d1f1e;
+  /* Dark grey text for addresses */
+  --color-body: #4a4744;
+  /* Grey text for small labels */
+  --color-muted: #77736d;
+  /* Light grey text for closed/full days */
+  --color-faint: #aaa49c;
+  /* Border around buttons and boxes */
+  --color-line: #dcd8d2;
+  /* Very light divider lines */
+  --color-line-soft: #ebe8e3;
+  /* Light grey background behind patient quotes */
+  --color-quote: #f7f5f2;
+
+  /* Soft green for the "Rising doctor" label */
+  --color-rising-soft: oklch(0.955 0.035 150);
+  --color-rising-ink: oklch(0.42 0.09 150);
+
+  /* Geist for English, Noto Sans Bengali steps in for Bangla letters */
+  --font-sans: var(--font-geist-sans), var(--font-bengali), system-ui, sans-serif;
+}
+
+body {
+  background: var(--color-page);
+  color: var(--color-ink);
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Hides the scroll bar on rows you swipe sideways (filters, day boxes) */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

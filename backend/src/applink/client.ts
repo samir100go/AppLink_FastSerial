@@ -1,0 +1,204 @@
+// Talks to Applink for FastSerial: sign-in codes (OTP, which also subscribes the patient for free),
+// payments (CaaS: start the payment, then check the payment code) and SMS.
+// In practice mode it talks to the fake Applink on this computer instead (see APPLINK_MODE in .env).
+// Adapted from the official Applink plugin's TypeScript template. SERVER ONLY: it sends our API key.
+import { randomUUID } from "node:crypto";
+import { config } from "../config.js";
+import type {
+  ApplinkAnswer,
+  PaymentCheckAnswer,
+  PaymentStartAnswer,
+  SignInCheckAnswer,
+  SignInCodeAnswer,
+  SmsAnswer,
+  SubscriberCountAnswer,
+} from "./types.js";
+
+// A request to Applink never waits longer than this.
+const TIMEOUT_MS = 15_000;
+
+// Our public web address, sent to Applink as "where the sign-in code was asked for".
+// Change it to the website's address once the website is live on Vercel.
+const OUR_WEB_ADDRESS = "https://20-205-33-144.sslip.io";
+
+// Applink codes that mean Applink itself had a temporary problem (trying again later may work).
+const TEMPORARY_CODES = new Set(["E1318", "E1319", "E1341", "E1601", "E1602", "E1603"]);
+
+// In practice mode, typing one of these codes makes the practice Applink answer with a problem,
+// so every error screen can be tested. Any other code works. Never used with the real Applink.
+export const PRACTICE_CODES: Record<string, string> = {
+  "000000": "E1850", // wrong code
+  "111111": "E1851", // code expired
+  "222222": "E1326", // not enough balance
+};
+
+// In practice mode, asking for a sign-in code for this number fails the way the real Applink
+// did on 27 Nov (E1603, "temporary system error"), to test the "Applink isn't answering" screen.
+export const PRACTICE_APPLINK_DOWN_NUMBER = "01900000000";
+
+// An Applink answer that wasn't a success, e.g. E1850 (wrong code). The code tells the caller what happened.
+export class ApplinkError extends Error {
+  readonly statusCode: string;
+  readonly statusDetail: string;
+
+  // Keeps Applink's code and explanation together with which request failed.
+  constructor(statusCode: string, statusDetail: string, what: string) {
+    super(`Applink ${what}: [${statusCode}] ${statusDetail}`);
+    this.name = "ApplinkError";
+    this.statusCode = statusCode;
+    this.statusDetail = statusDetail;
+  }
+
+  // True when Applink itself had a temporary problem.
+  get isTemporary(): boolean {
+    return TEMPORARY_CODES.has(this.statusCode);
+  }
+}
+
+// Turns a typed number (01912345678, +8801912345678, 008801912345678) into Applink's form,
+// tel:8801912345678. An address that already starts with "tel:" (like a subscriberId) is kept as it is.
+export function toApplinkAddress(numberOrId: string): string {
+  const trimmed = (numberOrId ?? "").trim();
+  if (!trimmed) throw new Error("Empty phone number");
+  if (trimmed.toLowerCase().startsWith("tel:")) return `tel:${trimmed.slice(4).replace(/[\s+]/g, "")}`;
+  let digits = trimmed.replace(/[\s()-]/g, "").replace(/^\+/, "");
+  if (digits.startsWith("00")) digits = digits.slice(2);
+  if (digits.startsWith("0")) digits = `880${digits.slice(1)}`;
+  return `tel:${digits}`;
+}
+
+// Makes a new unique payment ID (Applink calls it externalTrxId). Save it BEFORE starting the payment,
+// so Applink's payment result can always be matched to the booking, even if an answer gets lost.
+export function newPaymentId(): string {
+  return randomUUID().replace(/-/g, "");
+}
+
+// Turns an amount like "2" or "2.5" into Applink's money format, "2.00" or "2.50".
+function toMoney(amount: string): string {
+  const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(amount.trim());
+  if (!match || Number(amount) <= 0) throw new Error(`Amount must be a positive number like "2", got "${amount}"`);
+  return `${match[1]}.${(match[2] ?? "").padEnd(2, "0")}`;
+}
+
+// In practice mode, gives the practice Applink's "answer with this problem" prefix for a typed
+// code or number (see PRACTICE_CODES). Gives "" for everything else, and always "" in real mode.
+function practicePrefix(trigger: string | undefined): string {
+  if (config.applinkMode !== "practice" || !trigger) return "";
+  const code = PRACTICE_CODES[trigger];
+  if (code) return `/fail-${code}`;
+  if (trigger === toApplinkAddress(PRACTICE_APPLINK_DOWN_NUMBER)) return "/fail-E1603";
+  return "";
+}
+
+// Sends one request to Applink with our app ID and key added, and gives back the answer.
+// Applink says "HTTP 200" even when something failed, so success is decided by statusCode:
+// S1000, or one of the codes in `alsoFine` (like P1003, "payment code sent").
+async function send<T extends ApplinkAnswer>(
+  what: string,
+  path: string,
+  body: Record<string, unknown>,
+  options: { alsoFine?: string[]; practiceTrigger?: string } = {},
+): Promise<T> {
+  const url = config.applinkBaseUrl + practicePrefix(options.practiceTrigger) + path;
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json;charset=utf-8" },
+    body: JSON.stringify({ ...config.applinkCredentials, ...body }),
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  const text = await response.text();
+  let answer: T;
+  try {
+    answer = JSON.parse(text) as T;
+  } catch {
+    throw new Error(`Applink ${what}: the answer wasn't JSON (HTTP ${response.status})`);
+  }
+  const statusCode = String(answer?.statusCode ?? "");
+  if (statusCode === "S1000" || options.alsoFine?.includes(statusCode)) return answer;
+  throw new ApplinkError(statusCode || "UNKNOWN", String(answer?.statusDetail ?? ""), what);
+}
+
+// Asks Applink how many people are subscribed. Sends no SMS and costs nothing,
+// so it's our safest "can we reach Applink?" check.
+export async function getSubscriberCount(): Promise<number> {
+  const answer = await send<SubscriberCountAnswer>("subscriber count", "/subscription/query-base", {});
+  return Number.parseInt(String(answer.baseSize ?? "0"), 10) || 0;
+}
+
+// Asks Applink to text a sign-in code to a number (in real mode this sends a real SMS).
+// Gives back Applink's private reference for it, which stays on our server and is never sent to the phone.
+export async function sendSignInCode(phone: string): Promise<string> {
+  const subscriberId = toApplinkAddress(phone);
+  const answer = await send<SignInCodeAnswer>(
+    "send sign-in code",
+    "/otp/request",
+    {
+      subscriberId,
+      applicationMetaData: { client: "WEBAPP", device: "Mobile browser", os: "Web", appCode: OUR_WEB_ADDRESS },
+    },
+    { practiceTrigger: subscriberId },
+  );
+  if (!answer.referenceNo) throw new ApplinkError("UNKNOWN", "No referenceNo in the answer", "send sign-in code");
+  return String(answer.referenceNo);
+}
+
+// Checks the sign-in code the patient typed. If it's right, Applink subscribes them to FastSerial (free)
+// and gives back their subscriberId, which we use for payments and SMS from then on.
+export async function checkSignInCode(
+  referenceNo: string,
+  code: string,
+): Promise<{ subscriberId: string; subscriptionStatus: string }> {
+  const answer = await send<SignInCheckAnswer>(
+    "check sign-in code",
+    "/otp/verify",
+    { referenceNo, otp: code },
+    { practiceTrigger: code },
+  );
+  if (!answer.subscriberId) throw new ApplinkError("UNKNOWN", "No subscriberId in the answer", "check sign-in code");
+  return { subscriberId: String(answer.subscriberId), subscriptionStatus: String(answer.subscriptionStatus ?? "") };
+}
+
+// Starts a payment (CaaS step 1): Applink texts the patient a payment code. Nothing is paid yet.
+// The payment ID must already be saved in our database. Gives back Applink's private
+// requestCorrelator, which is needed to check the payment code.
+export async function startPayment(input: { subscriberId: string; amount: string; paymentId: string }): Promise<string> {
+  const answer = await send<PaymentStartAnswer>(
+    "start payment",
+    "/caas/direct/debit",
+    {
+      externalTrxId: input.paymentId,
+      amount: toMoney(input.amount),
+      paymentInstrumentName: "Mobile Account",
+      subscriberId: toApplinkAddress(input.subscriberId),
+      Currency: "BDT", // capital C, as Applink wants it here
+    },
+    { alsoFine: ["P1003"] },
+  );
+  if (!answer.requestCorrelator) throw new ApplinkError("UNKNOWN", "No requestCorrelator in the answer", "start payment");
+  return String(answer.requestCorrelator);
+}
+
+// Checks the payment code the patient typed (CaaS step 2). In real mode THIS MOVES REAL MONEY.
+// It isn't the end: the payment is only final when Applink's payment result message arrives.
+// Never start the payment again to "retry" — that would be a second payment.
+export async function checkPaymentCode(input: { requestCorrelator: string; code: string; subscriberId: string }): Promise<void> {
+  await send<PaymentCheckAnswer>(
+    "check payment code",
+    "/caas/otp/verify",
+    { referenceNo: input.requestCorrelator, otp: input.code, sourceAddress: toApplinkAddress(input.subscriberId) },
+    { practiceTrigger: input.code },
+  );
+}
+
+// Sends an SMS to one patient. It comes from our default sender address, 21213.
+export async function sendSms(subscriberId: string, message: string): Promise<void> {
+  const answer = await send<SmsAnswer>("send SMS", "/sms/send", {
+    version: "1.0",
+    message,
+    destinationAddresses: [toApplinkAddress(subscriberId)],
+  });
+  const forPatient = answer.destinationResponses?.[0];
+  if (forPatient?.statusCode && forPatient.statusCode !== "S1000") {
+    throw new ApplinkError(forPatient.statusCode, String(forPatient.statusDetail ?? ""), "send SMS");
+  }
+}

@@ -1,0 +1,51 @@
+# Personal project notes (kept off GitHub)
+CLAUDE.md
+CODEMAP.md
+IDEAS.md
+PITCH.md
+PROGRESS.md
+
+# Hackathon organisers' documents and our reference notes (not part of the app)
+hackathon_files/
+
+# Mac junk files
+.DS_Store
+
+# Secret keys and passwords (never upload these)
+.env
+.env.*
+!.env.example
+
+# Downloaded code libraries (can be re-downloaded any time)
+node_modules/
+
+# Built versions of the app (created automatically)
+.next/
+out/
+build/
+dist/
+*.tsbuildinfo
+next-env.d.ts
+
+# Vercel hosting settings on this computer
+.vercel
+
+# Supabase tool's private working files on this computer (project link, versions)
+supabase/.temp/
+supabase/.branches/
+
+# Error logs
+*.log
+npm-debug.log*
+
+# Claude Code personal settings
+.claude/settings.local.json
+
+# Server message notes (may contain phone numbers)
+logs/
+
+# Key and certificate files
+*.pem
+
+# Test reports
+coverage/
