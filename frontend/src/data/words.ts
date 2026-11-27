@@ -3,7 +3,7 @@
   To add Bangla later, we copy this file, translate it, and add a switch.
   (Doctor names and patient reviews are sample data, so they live in the database: supabase/seed.sql.)
 */
-import type { CareId } from "@/data/doctorTypes";
+import type { CareId, DoctorType } from "@/data/doctorTypes";
 import type { DateOption, DistanceOption, FeeOption, TimeOption } from "@/lib/filters";
 
 // Adds an "s" when there is more than one, e.g. "1 doctor" / "3 doctors"
@@ -20,14 +20,87 @@ export const words = {
     profile: "Profile",
   },
 
+  // The search box at the top of the doctor list (tapping it goes back to the Home page)
   search: {
-    specialty: "Heart doctor",
+    doctorType: {
+      heart: "Heart doctor",
+      skin: "Skin doctor",
+      kidney: "Kidney doctor",
+    } satisfies Record<DoctorType, string>,
     area: "Mohakhali, Dhaka",
+    change: "Change your search",
+  },
+
+  home: {
+    label: "Describe your problem",
+    placeholder: "Tell us what's wrong, in Bangla or English",
+    search: "Search",
+    emptyHint: "Tell us what's wrong first, by typing or with Voice.",
+    // "FastSerial AI is reading your description…" (the name is shown in red)
+    thinkingName: "FastSerial AI",
+    thinking: "is reading your description…",
+    browse: "Or browse:",
+    browseTypes: {
+      heart: "Heart",
+      skin: "Skin",
+      kidney: "Kidney",
+    } satisfies Record<DoctorType, string>,
+  },
+
+  voice: {
+    start: "Voice",
+    listening: "Listening… tap to stop",
+    languageLabel: "Voice language",
+    // The language switch next to Voice (short, so it fits on one line with Voice and Search)
+    languages: {
+      bn: "বাংলা",
+      en: "EN",
+    },
+    languageNames: {
+      bn: "Bangla",
+      en: "English",
+    },
+    problems: {
+      noMic: "Please allow the microphone to use Voice.",
+      failed: "Voice isn't working right now. Please type instead.",
+    },
+  },
+
+  // The FastSerial AI chat page (/chat) and the "AI Agent" button on the doctor list
+  chat: {
+    open: "AI Agent",
+    title: "FastSerial AI",
+    subtitle: "Ask about doctors or your symptoms",
+    back: "Back",
+    greeting: "Hi! Tell me what's bothering you, or ask about doctors and serials.",
+    placeholder: "Type your message…",
+    messageLabel: "Your message",
+    send: "Send",
+    // "FastSerial AI is typing…" (the name is shown in red)
+    typing: "is typing…",
+    // The button under FastSerial AI's answer, e.g. "See kidney doctors"
+    seeDoctors: (doctorType: DoctorType) => `See ${doctorType} doctors`,
+  },
+
+  emergency: {
+    title: "This could be an emergency",
+    call: "Call 999",
+  },
+
+  agent: {
+    // The problem messages when FastSerial AI can't answer
+    errors: {
+      too_many_tries: "Too many questions in a short time. Please wait a minute and try again.",
+      no_connection: "We couldn't reach FastSerial. Check your internet connection and try again.",
+      unknown: "Sorry, FastSerial AI can't answer right now. Please try again in a moment.",
+    },
   },
 
   results: {
     // Turns a number into the heading above the list, e.g. "8 heart doctors"
-    count: (n: number) => plural(n, "heart doctor"),
+    count: (n: number, doctorType: DoctorType) => plural(n, `${doctorType} doctor`),
+    // The heading above the doctors when the list was set by FastSerial AI (never says "AI": the user's choice)
+    bestMatches: "Best matches for you",
     emptyTitle: "No doctors match these filters",
     emptyHint: "Try removing a filter to see more doctors.",
     clearAll: "Clear all filters",
@@ -217,6 +290,10 @@ export const words = {
     phoneLabel: "Banglalink number",
     phonePlaceholder: "019XXXXXXXX",
     sendCode: "Send code",
+    // The number screen from the second booking on (the number this phone signed in with)
+    continueWith: (phone: string) => `Continue with ${phone}`,
+    useDifferentNumber: "Use a different number",
+    useSavedInstead: (phone: string) => `Use ${phone} instead`,
     // e.g. "Enter the code we texted to 019•••••678"
     signInCodeTitle: (maskedPhone: string) => `Enter the code we texted to ${maskedPhone}`,
     signInCodeLabel: "Sign-in code",

@@ -12,6 +12,7 @@ import { ReviewList } from "@/components/reviews/ReviewList";
 import type { Doctor } from "@/data/doctorTypes";
 import { words } from "@/data/words";
 import { cameFromInsideApp } from "@/lib/appHistory";
+import { browseAddress } from "@/lib/listAddress";
 import { getReviewSummary, toCareId } from "@/lib/reviews";
 
 type ReviewsScreenProps = {
@@ -32,7 +33,7 @@ export function ReviewsScreen({ doctor }: ReviewsScreenProps) {
   // Back arrow: go back to the doctor pop-up, or to the doctor list if this page was opened straight from a link
   function goBack() {
     if (cameFromInsideApp()) router.back();
-    else router.push("/");
+    else router.push(browseAddress(doctor.doctorType));
   }
 
   return (

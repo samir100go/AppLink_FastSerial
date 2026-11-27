@@ -33,6 +33,11 @@
   /* Light grey background behind patient quotes */
   --color-quote: #f7f5f2;
 
+  /* Emergency red: the "This could be an emergency · Call 999" box */
+  --color-danger: #c62828;
+  --color-danger-soft: #fdecea;
+  --color-danger-line: #f3b3ad;
+
   /* Soft green for the "Rising doctor" label */
   --color-rising-soft: oklch(0.955 0.035 150);
   --color-rising-ink: oklch(0.42 0.09 150);

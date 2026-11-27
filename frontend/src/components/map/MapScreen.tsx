@@ -2,7 +2,8 @@
 
 /*
   The full-screen map view, opened with the floating "Map" button on the doctor list.
-  Shows every doctor as a pin (red numbered = matches the filters, light peach = doesn't),
+  Shows every doctor as a pin (red numbered = matches the filters, numbered by distance so
+  1 = the nearest; light peach = doesn't match),
   a "List" button to go back, and a preview card when a pin is tapped.
   The phone's back button also returns to the list.
 */
@@ -25,10 +26,13 @@ type MapScreenProps = {
 
 type MapContentProps = Omit<MapScreenProps, "open">;
 
-// Gives every doctor a pin: their list number if the filters keep them, otherwise no number
+// Gives every doctor a pin. Doctors the filters keep are numbered by distance, 1 = the nearest
+// (the distance on their card, from the "you are here" spot; equal distances keep their list order).
+// Doctors outside the filters get no number.
 function buildPins(doctors: Doctor[], shownDoctors: Doctor[]): MapPin[] {
+  const nearestFirst = [...shownDoctors].sort((a, b) => a.distanceKm - b.distanceKm);
   return doctors.map((doctor) => {
-    const index = shownDoctors.findIndex((shown) => shown.id === doctor.id);
+    const index = nearestFirst.findIndex((shown) => shown.id === doctor.id);
     return { doctor, number: index >= 0 ? index + 1 : null };
   });
 }

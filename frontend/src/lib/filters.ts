@@ -56,6 +56,23 @@ export const NO_FILTERS: Filters = {
   femaleOnly: false,
 };
 
+// Gives back the value if it's one of the allowed ones, otherwise null
+export function pickAllowed<T extends string>(value: unknown, allowed: readonly T[]): T | null {
+  return allowed.find((item) => item === value) ?? null;
+}
+
+// Turns filter values from outside (the web address, or FastSerial AI's answer) into safe filters:
+// anything that isn't one of our choices is simply left out
+export function cleanFilters(raw: Partial<Record<keyof Filters, unknown>> | null | undefined): Filters {
+  return {
+    date: pickAllowed(raw?.date, Object.keys(DATE_OPTIONS) as DateOption[]),
+    time: pickAllowed(raw?.time, Object.keys(TIME_OPTIONS) as TimeOption[]),
+    distance: pickAllowed(raw?.distance, Object.keys(DISTANCE_OPTIONS) as DistanceOption[]),
+    fee: pickAllowed(raw?.fee, Object.keys(FEE_OPTIONS) as FeeOption[]),
+    femaleOnly: raw?.femaleOnly === true,
+  };
+}
+
 // Checks if a doctor has at least one free serial on any of the chosen days
 function hasSerialOnDays(doctor: Doctor, offsets: readonly number[], today: Date): boolean {
   const days = getNextDays(today, 7);

@@ -19,7 +19,7 @@ export type DayStatus =
   | { kind: "closed" };
 
 // Turns a date into year-month-day text, e.g. "2026-11-28"
-function toDateText(date: Date): string {
+export function toDateText(date: Date): string {
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
   return `${date.getFullYear()}-${month}-${day}`;

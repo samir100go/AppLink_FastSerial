@@ -18,6 +18,7 @@ import { words } from "@/data/words";
 import { cameFromInsideApp, noteBookingFinished } from "@/lib/appHistory";
 import type { ProblemCode } from "@/lib/bookingApi";
 import { formatDateText, parseDateText } from "@/lib/days";
+import { browseAddress } from "@/lib/listAddress";
 import { clearBookingProgress, useBooking } from "@/lib/useBooking";
 import { useInBrowser } from "@/lib/useInBrowser";
 import { useToday } from "@/lib/useToday";
@@ -72,7 +73,15 @@ function BookingFlow({ doctor, date, dayLabel, onLeave, onFinish }: FlowProps) {
 
   return (
     <Frame title={done ? words.booking.doneTitle : words.booking.title} showBack={!done} onBack={onLeave} subtitle={`${doctor.name} · ${dayLabel}`}>
-      {booking.step === "phone" && <PhoneStep busy={booking.busy} problem={booking.problem} onSend={booking.sendCode} />}
+      {booking.step === "phone" && (
+        <PhoneStep
+          busy={booking.busy}
+          problem={booking.problem}
+          savedPhone={booking.savedPhone}
+          onSend={booking.sendCode}
+          onContinueSaved={booking.continueWithSaved}
+        />
+      )}
       {booking.step === "signInCode" && (
         <CodeStep
           key="sign-in"
@@ -119,7 +128,7 @@ export function BookingScreen({ doctor }: { doctor: Doctor }) {
   function leave() {
     clearBookingProgress(doctor.id, date);
     if (cameFromInsideApp()) router.back();
-    else router.push("/");
+    else router.push(browseAddress(doctor.doctorType));
   }
 
   // "Done": same as leaving, plus a note so the doctor list closes the pop-up and refreshes the "N left" numbers

@@ -1,6 +1,7 @@
 // Starts the FastSerial backend: a status page, the Applink receivers, and "Not found" for everything else.
 // It only listens on this computer (127.0.0.1); Caddy, the front door, passes internet traffic to it.
 import express, { type Express } from "express";
+import { networkInterfaces } from "node:os";
 import { config } from "./config.js";
 import { applinkCallbacks } from "./applink/callbacks.js";
 import { bookingRoutes } from "./booking/router.js";
@@ -42,9 +43,21 @@ export function createApp(): Express {
 
 // Starts listening for requests and prints a line when ready.
 function start(): void {
-  createApp().listen(config.port, "127.0.0.1", () => {
-    console.log(`FastSerial backend listening on 127.0.0.1:${config.port}`);
+  createApp().listen(config.port, config.listenAddress, () => {
+    console.log(`FastSerial backend listening on ${config.listenAddress}:${config.port}`);
+    if (config.listenAddress === "0.0.0.0") printPhoneAddresses();
   });
+}
+
+// For the practice demo over a phone hotspot: prints the address to open on the phone,
+// e.g. "http://172.20.10.2:3000" (this Mac's address on each network it's connected to).
+function printPhoneAddresses(): void {
+  const addresses = Object.values(networkInterfaces())
+    .flat()
+    .filter((entry) => entry && entry.family === "IPv4" && !entry.internal)
+    .map((entry) => entry!.address);
+  console.log(`Practice mode on the network (${config.applinkMode} Applink). On the phone, open:`);
+  for (const address of addresses) console.log(`   http://${address}:3000`);
 }
 
 start();

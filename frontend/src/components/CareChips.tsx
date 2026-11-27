@@ -3,7 +3,10 @@
 /*
   "What brings you in?" — a swipeable row of reasons (High blood pressure,
   Palpitations...). Picking one changes the patient quote on every doctor card.
+  When the list opens with a reason already picked (e.g. by FastSerial AI), the row slides
+  sideways so that reason is in view.
 */
+import { useEffect, useRef } from "react";
 import { CARE_IDS_BY_TYPE, type CareId, type DoctorType } from "@/data/doctorTypes";
 import { words } from "@/data/words";
 
@@ -15,10 +18,21 @@ type CareChipsProps = {
 
 // Shows the question and the row of reason buttons
 export function CareChips({ doctorType, selected, onSelect }: CareChipsProps) {
+  const rowRef = useRef<HTMLDivElement>(null);
+
+  // On opening: slides the row (sideways only, the page doesn't move) so the picked reason is in the middle
+  useEffect(() => {
+    const row = rowRef.current;
+    const picked = row?.querySelector<HTMLElement>("[aria-pressed='true']");
+    if (!row || !picked) return;
+    row.scrollLeft = picked.offsetLeft - (row.clientWidth - picked.offsetWidth) / 2;
+    // Only when the row first appears: later picks are made by the patient, who can already see them
+  }, []);
+
   return (
     <section className="pt-1 pb-3">
       <div className="px-4 pb-2 text-[13px] font-medium text-muted">{words.care.question}</div>
-      <div className="no-scrollbar flex gap-2 overflow-x-auto px-4">
+      <div ref={rowRef} className="no-scrollbar flex gap-2 overflow-x-auto px-4">
         {CARE_IDS_BY_TYPE[doctorType].map((id) => {
           const isSelected = id === selected;
           return (

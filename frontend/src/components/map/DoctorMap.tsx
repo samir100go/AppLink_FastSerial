@@ -3,7 +3,7 @@
 /*
   The map itself: the free map pictures, the blue "you are here" dot, one pin per
   doctor, and + / − zoom buttons. Doctors that match the filters get red numbered
-  pins (same numbers as the list); the rest get smaller light-peach pins.
+  pins (numbered by distance, 1 = the nearest); the rest get smaller light-peach pins.
 */
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
@@ -16,7 +16,7 @@ type MapLibreModule = typeof import("maplibre-gl");
 
 export type MapPin = {
   doctor: Doctor;
-  number: number | null; // its number in the list, or null if the filters hide this doctor
+  number: number | null; // 1 = the nearest matching doctor, 2 = the next…; null if the filters hide this doctor
 };
 
 type DoctorMapProps = {

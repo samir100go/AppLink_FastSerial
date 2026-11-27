@@ -1,7 +1,7 @@
 -- FastSerial sample data. ALL names, reviews and numbers are made up for the demo.
 -- This file fills the tables created in supabase/migrations/.
 -- Running it again is safe: rows with the same id are updated, not duplicated.
--- 14 doctors (8 heart, 3 skin, 3 kidney), 112 reviews.
+-- 17 doctors (8 heart, 3 skin, 6 kidney), 136 reviews.
 
 -- Doctor types (the AI search picks one of these)
 insert into public.doctor_types (id, sort_order) values
@@ -54,6 +54,15 @@ insert into public.doctors (id, doctor_type, name, gender, degrees, specialty, r
   ('shafiqul-alam', 'kidney', 'Dr. Shafiqul Alam', 'male', 'MBBS, FCPS (Medicine), MD (Nephrology)', 'Nephrologist', 4.8, 341, '{290,36,9,4,2}', '[{"good":true,"text":"Dialysis unit in the same hospital, and he visits it himself"},{"good":true,"text":"Explains kidney disease stages simply"},{"good":true,"text":"Works with your diabetes doctor so medicines don''t clash"},{"good":false,"text":"Higher fee, and waits can run past an hour"}]'::jsonb, 1500, 2.2, 'Gulshan 2', 'Road 90, Gulshan 2, Dhaka 1212', 'Dialysis unit in the same hospital · Evening chamber', 'topRated', 17, 21, '{5}', '{1,0,3,4,2,0,3,5,4,2,6,3,5,4}', 1),
   ('rokeya-begum', 'kidney', 'Dr. Rokeya Begum', 'female', 'MBBS, MD (Nephrology)', 'Nephrologist', 4.7, 187, '{143,32,8,2,2}', '[{"good":true,"text":"Explains kidney reports in simple Bangla"},{"good":true,"text":"Diabetes and kidney care in one clinic"},{"good":true,"text":"Patient and kind with elderly patients"},{"good":false,"text":"Afternoon chamber is hard to reach after office"}]'::jsonb, 1200, 3.4, 'Badda', 'Pragati Sarani, Middle Badda, Dhaka 1212', 'Diabetes and kidney clinic · Explains reports in Bangla', null, 15, 19, '{5}', '{3,4,2,5,4,3,4,5,3,4,5,4,3,5}', 2),
   ('imtiaz-hossain', 'kidney', 'Dr. Imtiaz Hossain', 'male', 'MBBS, MD (Nephrology)', 'Nephrologist', 4.5, 96, '{66,19,6,3,2}', '[{"good":true,"text":"Finds out why kidney stones keep coming back"},{"good":true,"text":"Sees stone pain the same morning, with ultrasound on site"},{"good":true,"text":"Avoids unnecessary surgery and tests"},{"good":false,"text":"Morning chamber means taking leave, and it can get crowded"}]'::jsonb, 1000, 4.6, 'Farmgate', 'Green Road, Farmgate, Dhaka 1215', 'Kidney stone clinic · Morning chamber · Ultrasound on site', null, 9, 12, '{5}', '{2,3,4,0,3,4,2,3,4,0,3,4,3,2}', 3)
+on conflict (id) do update set doctor_type = excluded.doctor_type, name = excluded.name, gender = excluded.gender, degrees = excluded.degrees, specialty = excluded.specialty, rating = excluded.rating, review_count = excluded.review_count, star_counts = excluded.star_counts, insights = excluded.insights, fee = excluded.fee, distance_km = excluded.distance_km, area = excluded.area, address = excluded.address, notes = excluded.notes, badge = excluded.badge, chamber_start = excluded.chamber_start, chamber_end = excluded.chamber_end, off_days = excluded.off_days, serials_left = excluded.serials_left, list_order = excluded.list_order;
+
+-- More kidney doctors (added 27 Nov by the Backend window for the AI agent demo). All three fit the
+-- template's Bangla example: evening chamber (open past 8 PM), within 3 km of Mohakhali, fee up to ৳1,000,
+-- free serials every day except Friday. Exactly one woman, so "I'd prefer a female doctor" leaves 1.
+insert into public.doctors (id, doctor_type, name, gender, degrees, specialty, rating, review_count, star_counts, insights, fee, distance_km, area, address, notes, badge, chamber_start, chamber_end, off_days, serials_left, list_order) values
+  ('anisur-rahman', 'kidney', 'Dr. Anisur Rahman', 'male', 'MBBS, MD (Nephrology)', 'Nephrologist', 4.6, 112, '{84,19,5,2,2}', '[{"good":true,"text":"Evening chamber that suits office workers"},{"good":true,"text":"Checks blood pressure and kidney reports together"},{"good":true,"text":"Takes time to answer every question"},{"good":false,"text":"Small waiting room gets crowded after 7 PM"}]'::jsonb, 800, 1.4, 'Mohakhali', 'Amtoli, Mohakhali, Dhaka 1212', 'Evening chamber · Kidney and blood pressure clinic', null, 17, 21, '{5}', '{4,6,5,7,3,5,6,4,5,7,6,5,4,6}', 4),
+  ('farzana-yasmin', 'kidney', 'Dr. Farzana Yasmin', 'female', 'MBBS, FCPS (Medicine), MD (Nephrology)', 'Nephrologist', 4.8, 156, '{132,17,4,2,1}', '[{"good":true,"text":"Explains creatinine and other reports in simple Bangla"},{"good":true,"text":"Never rushes: visits feel unhurried, even late in the evening"},{"good":true,"text":"Written diet plan for kidney patients"},{"good":false,"text":"Popular, so evening serials fill up fast"}]'::jsonb, 1000, 2.3, 'Banani', 'Road 27, Banani, Dhaka 1213', 'Evening chamber · Explains reports in simple Bangla', null, 18, 22, '{5}', '{3,5,4,2,6,4,3,5,2,4,5,3,4,2}', 5),
+  ('kamrul-ahsan', 'kidney', 'Dr. Kamrul Ahsan', 'male', 'MBBS, MD (Nephrology)', 'Nephrologist', 4.4, 38, '{24,9,3,1,1}', '[{"good":true,"text":"Low fee for a kidney specialist"},{"good":true,"text":"Unhurried visits, even late in the evening"},{"good":true,"text":"Calls back after your test results come in"},{"good":false,"text":"Newer doctor with fewer reviews so far"}]'::jsonb, 600, 2.9, 'Tejgaon', 'Tejgaon Industrial Area, Dhaka 1208', 'Evening chamber · Unhurried visits', 'rising', 16, 20, '{5}', '{8,9,7,9,8,6,9,8,7,9,8,9,7,8}', 6)
 on conflict (id) do update set doctor_type = excluded.doctor_type, name = excluded.name, gender = excluded.gender, degrees = excluded.degrees, specialty = excluded.specialty, rating = excluded.rating, review_count = excluded.review_count, star_counts = excluded.star_counts, insights = excluded.insights, fee = excluded.fee, distance_km = excluded.distance_km, area = excluded.area, address = excluded.address, notes = excluded.notes, badge = excluded.badge, chamber_start = excluded.chamber_start, chamber_end = excluded.chamber_end, off_days = excluded.off_days, serials_left = excluded.serials_left, list_order = excluded.list_order;
 
 -- Reviews: Dr. Nusrat Jahan
@@ -224,6 +233,42 @@ insert into public.reviews (id, doctor_id, date, stars, reason, author, text) va
   ('imtiaz-hossain-8', 'imtiaz-hossain', '2026-08-20', 5, 'ckd', 'Abul K.', 'He follows my mild kidney disease every three months and never asks for unnecessary tests.')
 on conflict (id) do update set doctor_id = excluded.doctor_id, date = excluded.date, stars = excluded.stars, reason = excluded.reason, author = excluded.author, text = excluded.text;
 
+-- Reviews: Dr. Anisur Rahman
+insert into public.reviews (id, doctor_id, date, stars, reason, author, text) values
+  ('anisur-rahman-1', 'anisur-rahman', '2026-11-20', 5, 'swelling', 'Rashed K.', 'My legs were swollen for weeks and my blood pressure was high. He checked my kidney tests and blood pressure together, and the swelling went down within a month.'),
+  ('anisur-rahman-2', 'anisur-rahman', '2026-11-09', 5, 'ckd', 'Shirin A.', 'He explained my creatinine and eGFR numbers patiently and told me exactly which painkillers to avoid.'),
+  ('anisur-rahman-3', 'anisur-rahman', '2026-10-30', 4, 'swelling', 'Monir H.', 'Puffy eyes every morning scared me. He found protein in my urine early. The waiting room is small and crowded after 7.'),
+  ('anisur-rahman-4', 'anisur-rahman', '2026-10-18', 5, 'kidneyCheck', 'Fahmida R.', 'I could come straight after office. He was calm and unhurried, and answered all my questions.'),
+  ('anisur-rahman-5', 'anisur-rahman', '2026-10-06', 5, 'ckd', 'Abul B.', 'A clear plan for my chronic kidney disease: how much salt and water, and which tests to repeat every three months.'),
+  ('anisur-rahman-6', 'anisur-rahman', '2026-09-24', 4, null, 'Sohel M.', 'Good doctor and a fair fee. The chamber is easy to find in Mohakhali.'),
+  ('anisur-rahman-7', 'anisur-rahman', '2026-09-12', 5, 'swelling', 'Nasima T.', 'He changed my blood pressure tablet to one that protects the kidneys. My ankle swelling is gone.'),
+  ('anisur-rahman-8', 'anisur-rahman', '2026-08-30', 4, 'kidneyStones', 'Tanvir S.', 'Sent me for the right ultrasound and explained why my stones formed.')
+on conflict (id) do update set doctor_id = excluded.doctor_id, date = excluded.date, stars = excluded.stars, reason = excluded.reason, author = excluded.author, text = excluded.text;
+
+-- Reviews: Dr. Farzana Yasmin
+insert into public.reviews (id, doctor_id, date, stars, reason, author, text) values
+  ('farzana-yasmin-1', 'farzana-yasmin', '2026-11-22', 5, 'swelling', 'Rumana P.', 'My face and legs were swollen and I was waking at night to pass urine. She explained my report in simple Bangla and never rushed me.'),
+  ('farzana-yasmin-2', 'farzana-yasmin', '2026-11-12', 5, 'ckd', 'Delwar H.', 'She drew a picture to show what a creatinine of 1.8 means. For the first time I understood my kidney disease.'),
+  ('farzana-yasmin-3', 'farzana-yasmin', '2026-11-01', 5, 'swelling', 'Selina K.', 'As a woman I felt comfortable telling her everything. She found that my swelling came from my kidneys, not my heart.'),
+  ('farzana-yasmin-4', 'farzana-yasmin', '2026-10-20', 5, 'ckd', 'Kamal U.', 'An unhurried visit even at 9 PM. She gave my mother a written diet plan for her kidney disease.'),
+  ('farzana-yasmin-5', 'farzana-yasmin', '2026-10-08', 4, 'kidneyCheck', 'Arif M.', 'Excellent doctor, but evening serials fill up fast, so book early.'),
+  ('farzana-yasmin-6', 'farzana-yasmin', '2026-09-27', 5, 'dialysis', 'Jahanara B.', 'She prepared us for dialysis slowly and honestly, and explained every option.'),
+  ('farzana-yasmin-7', 'farzana-yasmin', '2026-09-15', 5, null, 'Imran H.', 'She read all my old reports before deciding anything. Worth the wait.'),
+  ('farzana-yasmin-8', 'farzana-yasmin', '2026-09-02', 4, 'swelling', 'Bilkis N.', 'My leg swelling improved after she adjusted my medicines. The chamber gets busy after 8.')
+on conflict (id) do update set doctor_id = excluded.doctor_id, date = excluded.date, stars = excluded.stars, reason = excluded.reason, author = excluded.author, text = excluded.text;
+
+-- Reviews: Dr. Kamrul Ahsan
+insert into public.reviews (id, doctor_id, date, stars, reason, author, text) values
+  ('kamrul-ahsan-1', 'kamrul-ahsan', '2026-11-24', 5, 'swelling', 'Tariq A.', 'Swollen ankles and high blood pressure. He saw me at 7 PM after office, explained my urine report slowly, and the fee was reasonable.'),
+  ('kamrul-ahsan-2', 'kamrul-ahsan', '2026-11-13', 4, 'ckd', 'Moushumi D.', 'A newer doctor but very careful. He explained the stage of my kidney disease without hurrying.'),
+  ('kamrul-ahsan-3', 'kamrul-ahsan', '2026-11-03', 5, 'kidneyCheck', 'Rafiq S.', 'My creatinine was 1.6 on an office check-up. He repeated the tests and explained everything simply.'),
+  ('kamrul-ahsan-4', 'kamrul-ahsan', '2026-10-22', 5, 'swelling', 'Hasina B.', 'Puffy eyes and foamy urine. He listened to the whole story before writing anything.'),
+  ('kamrul-ahsan-5', 'kamrul-ahsan', '2026-10-11', 4, null, 'Nayeem R.', 'A low fee for a kidney specialist and no rush. The building is a bit hard to find in Tejgaon.'),
+  ('kamrul-ahsan-6', 'kamrul-ahsan', '2026-09-29', 5, 'ckd', 'Firoza K.', 'He called me when my test results came in. No other doctor has ever done that.'),
+  ('kamrul-ahsan-7', 'kamrul-ahsan', '2026-09-18', 4, 'kidneyStones', 'Saiful I.', 'Good advice on water and food for kidney stones.'),
+  ('kamrul-ahsan-8', 'kamrul-ahsan', '2026-09-05', 4, 'swelling', 'Mitu C.', 'He helped my father''s leg swelling and explained the reports in Bangla.')
+on conflict (id) do update set doctor_id = excluded.doctor_id, date = excluded.date, stars = excluded.stars, reason = excluded.reason, author = excluded.author, text = excluded.text;
+
 -- Map positions (added 27 Nov for the map view). Made-up chamber spots in each doctor's real area,
 -- placed so the straight-line distance from the sample "you are here" spot in Mohakhali
 -- (latitude 23.7795, longitude 90.4010) fits the distance on their card (roads are a bit longer).
@@ -242,6 +287,9 @@ from (values
   ('nabila-haque', 23.7835, 90.3960),        -- Mohakhali DOHS
   ('shafiqul-alam', 23.7950, 90.4140),       -- Gulshan 2
   ('rokeya-begum', 23.7800, 90.4265),        -- Middle Badda
-  ('imtiaz-hossain', 23.7530, 90.3850)       -- Farmgate, Green Road
+  ('imtiaz-hossain', 23.7530, 90.3850),      -- Farmgate, Green Road
+  ('anisur-rahman', 23.7870, 90.3945),       -- Mohakhali, near Amtoli
+  ('farzana-yasmin', 23.7945, 90.4045),      -- Banani Road 27
+  ('kamrul-ahsan', 23.7600, 90.3985)         -- Tejgaon Industrial Area
 ) as p(id, latitude, longitude)
 where d.id = p.id;

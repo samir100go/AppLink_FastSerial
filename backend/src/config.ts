@@ -83,6 +83,20 @@ function readWebsiteOrigins(): string[] {
     .filter(Boolean);
 }
 
+// Reads where the server listens: "127.0.0.1" (only this computer, the normal case) or "0.0.0.0" (also
+// phones on the same network, for the practice demo over a phone hotspot: "npm run start:hotspot").
+// The real server (APPLINK_MODE=real) may only listen on 127.0.0.1, behind Caddy.
+function readListenAddress(mode: ApplinkMode): string {
+  const address = optionalSetting("LISTEN_ADDRESS") ?? "127.0.0.1";
+  if (address !== "127.0.0.1" && address !== "0.0.0.0") {
+    throw new Error(`LISTEN_ADDRESS must be 127.0.0.1 or 0.0.0.0, got "${address}".`);
+  }
+  if (address === "0.0.0.0" && mode === "real") {
+    throw new Error("LISTEN_ADDRESS=0.0.0.0 is only allowed in practice mode. The real server listens on 127.0.0.1 behind Caddy.");
+  }
+  return address;
+}
+
 loadSettingsFile();
 
 const applinkMode = readApplinkMode();
@@ -100,4 +114,5 @@ export const config = {
   supabaseUrl: requireSetting("SUPABASE_URL"),
   supabaseSecretKey: requireSetting("SUPABASE_SECRET_KEY"),
   websiteOrigins: readWebsiteOrigins(),
+  listenAddress: readListenAddress(applinkMode),
 };

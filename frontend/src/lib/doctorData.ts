@@ -101,15 +101,12 @@ function toDoctor(row: DoctorRow): Doctor {
   };
 }
 
-// Gives all doctors of one type (e.g. "heart"), in list order, each with their reviews
-export async function loadDoctors(doctorType: DoctorType): Promise<Doctor[]> {
+// Gives every doctor (heart, skin and kidney), in list order, each with their reviews.
+// The doctor list page picks the kind of doctor on the phone, so the page can be prepared in advance.
+export async function loadAllDoctors(): Promise<Doctor[]> {
   "use cache";
   cacheLife("minutes");
-  const { data, error } = await database()
-    .from("doctors")
-    .select(DOCTOR_COLUMNS)
-    .eq("doctor_type", doctorType)
-    .order("list_order");
+  const { data, error } = await database().from("doctors").select(DOCTOR_COLUMNS).order("list_order");
   if (error) throw new Error(`Couldn't load the doctors: ${error.message}`);
   return (data as unknown as DoctorRow[]).map(toDoctor);
 }

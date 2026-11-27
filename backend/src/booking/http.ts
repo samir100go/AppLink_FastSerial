@@ -50,11 +50,24 @@ export function problemFromApplink(error: unknown, what: string): BookingProblem
   return new BookingProblem(502, "applink_down");
 }
 
+// True for the Mac's test website opened from a phone on the same home or hotspot network,
+// e.g. http://172.20.10.2:3000 or http://192.168.0.5:3000 (private network addresses only).
+export function isPrivateNetworkWebsite(origin: string): boolean {
+  const match = /^http:\/\/(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3}):3000$/.exec(origin);
+  if (!match) return false;
+  const [a, b] = [Number(match[1]), Number(match[2])];
+  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+}
+
 // Lets the website (which runs on another address) call our booking addresses from the browser.
-// Only the addresses in WEBSITE_ORIGINS are allowed. Also answers the browser's "may I?" check first.
+// Allowed: the addresses in WEBSITE_ORIGINS, and in practice mode only, the Mac's test website opened
+// from a phone on the same network (the hotspot demo). Also answers the browser's "may I?" check first.
 export function allowWebsite(req: Request, res: Response, next: NextFunction): void {
   const origin = req.headers.origin;
-  if (origin && config.websiteOrigins.includes(origin)) {
+  const allowed =
+    !!origin &&
+    (config.websiteOrigins.includes(origin) || (config.applinkMode === "practice" && isPrivateNetworkWebsite(origin)));
+  if (origin && allowed) {
     res.setHeader("Access-Control-Allow-Origin", origin);
     res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");

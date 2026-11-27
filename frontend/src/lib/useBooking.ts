@@ -16,13 +16,14 @@ import {
   type ProblemCode,
 } from "@/lib/bookingApi";
 import { maskPhoneNumber, tidyPhoneNumber } from "@/lib/phoneNumber";
-import { forgetPass, getSavedPass, savePass } from "@/lib/signInPass";
+import { forgetPass, getSavedPass, getSavedPhone, savePass } from "@/lib/signInPass";
 
 export type BookingStep = "phone" | "signInCode" | "confirm" | "payCode" | "waiting" | "done";
 
 type Progress = {
   step: BookingStep;
   signInId?: string;
+  phone?: string; // the number a sign-in code was sent to (saved with the pass once the code is right)
   maskedPhone?: string; // e.g. "019•••••678"
   bookingId?: string;
   amount?: number; // the booking fee the server charged, in Taka
@@ -75,9 +76,9 @@ export function clearBookingProgress(doctorId: string, date: string) {
   }
 }
 
-// Where to start: carry on from saved progress, otherwise "confirm" if signed in, or "phone" if not
+// Where to start: carry on from saved progress, otherwise the number screen (the user's choice: ask every time)
 function firstProgress(doctorId: string, date: string): Progress {
-  return loadProgress(doctorId, date) ?? { step: getSavedPass() ? "confirm" : "phone", savedAt: Date.now() };
+  return loadProgress(doctorId, date) ?? { step: "phone", savedAt: Date.now() };
 }
 
 // The booking flow for one doctor on one day (only use it on the phone, not on the server)
@@ -86,6 +87,8 @@ export function useBooking(doctorId: string, date: string) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<ProblemCode | null>(null);
   const [stillWaiting, setStillWaiting] = useState(false);
+  // The number this phone signed in with last time (shown as "Continue with 01912345678"), or null
+  const [savedPhone, setSavedPhone] = useState<string | null>(() => getSavedPhone());
 
   // Moves to another step, saves it, and clears any old problem message
   const goTo = useCallback(
@@ -102,6 +105,7 @@ export function useBooking(doctorId: string, date: string) {
   // Sends the patient back to the phone screen when their saved sign-in is no longer valid
   const signInAgain = useCallback(() => {
     forgetPass();
+    setSavedPhone(null);
     goTo({ step: "phone" });
     setProblem("signed_out");
   }, [goTo]);
@@ -129,24 +133,36 @@ export function useBooking(doctorId: string, date: string) {
     return pass;
   }
 
-  // Phone screen: checks the number, then asks the server to text a sign-in code
+  // Phone screen: checks the number; the number this phone already signed in with goes straight
+  // to the confirm screen (no new SMS), any other number gets a sign-in code
   function sendCode(typed: string) {
     const phone = tidyPhoneNumber(typed);
     if (!phone) {
       setProblem("bad_number");
       return;
     }
+    if (phone === savedPhone && getSavedPass()) {
+      goTo({ step: "confirm" });
+      return;
+    }
     run(async () => {
       const { signInId } = await sendSignInCode(phone);
-      goTo({ step: "signInCode", signInId, maskedPhone: maskPhoneNumber(phone) });
+      goTo({ step: "signInCode", signInId, phone, maskedPhone: maskPhoneNumber(phone) });
     });
   }
 
-  // Sign-in code screen: checks the code, remembers the pass, then shows the confirm screen
+  // Phone screen: "Continue with 01912345678" — books with the saved sign-in, no new code
+  function continueWithSaved() {
+    if (savedPhone && getSavedPass()) goTo({ step: "confirm" });
+    else signInAgain();
+  }
+
+  // Sign-in code screen: checks the code, remembers the pass and its number, then shows the confirm screen
   function checkSignIn(code: string) {
     run(async () => {
       const { pass } = await checkSignInCode(progress.signInId ?? "", code);
-      savePass(pass);
+      savePass(pass, progress.phone);
+      setSavedPhone(progress.phone ?? null);
       goTo({ step: "confirm" });
     });
   }
@@ -221,12 +237,14 @@ export function useBooking(doctorId: string, date: string) {
   return {
     step: progress.step,
     maskedPhone: progress.maskedPhone ?? "",
+    savedPhone,
     amount: progress.amount,
     serialNumber: progress.serialNumber,
     busy,
     problem,
     stillWaiting,
     sendCode,
+    continueWithSaved,
     checkSignIn,
     pay,
     checkPayment,
