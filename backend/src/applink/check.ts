@@ -1,17 +1,18 @@
 // "npm run check:applink" — checks that our server can talk to Applink.
 // Real mode: only asks how many people are subscribed (no SMS, no money).
 // Practice mode: runs a whole pretend booking against the practice Applink (sign-in code, a wrong code,
-// payment, SMS), then asks the practice Applink whether every request we sent had the right shape.
+// charge, payment code (the documented second step), SMS), then asks the practice Applink whether every
+// request we sent had the right shape.
 import { config } from "../config.js";
 import {
   ApplinkError,
+  chargeBalance,
   checkPaymentCode,
   checkSignInCode,
   getSubscriberCount,
   newPaymentId,
   sendSignInCode,
   sendSms,
-  startPayment,
 } from "./client.js";
 
 // Prints one finished check with a green tick.
@@ -46,10 +47,12 @@ async function main(): Promise<void> {
   const { subscriberId } = await checkSignInCode(reference, "123456");
   passed("Right sign-in code accepted, patient subscribed (pretend)");
 
-  const requestCorrelator = await startPayment({ subscriberId, amount: "2", paymentId: newPaymentId() });
-  passed("Payment of ৳2 started, payment code sent (pretend)");
-  await checkPaymentCode({ requestCorrelator, code: "123456", subscriberId });
-  passed("Payment code accepted (pretend, no money moved)");
+  const { codeReference } = await chargeBalance({ subscriberId, amount: "2", paymentId: newPaymentId() });
+  passed("Charge of ৳2 sent (pretend, no money moved)");
+  if (codeReference) {
+    await checkPaymentCode({ requestCorrelator: codeReference, code: "123456", subscriberId });
+    passed("Payment code accepted (pretend; the real Applink sends no code for our app)");
+  }
   await sendSms(subscriberId, "FastSerial: practice message");
   passed("SMS sent (pretend)");
 

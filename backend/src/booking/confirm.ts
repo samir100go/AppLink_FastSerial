@@ -106,7 +106,8 @@ export async function settlePayment(message: PaymentResultMessage): Promise<void
   const balanceDue = Number(message.balanceDue ?? 0);
 
   if (code.startsWith("S") && !(balanceDue > 0)) {
-    const paid = Number(message.paidAmount ?? message.TotalAmount);
+    // The real Applink spells it totalAmount (small t); its docs say TotalAmount.
+    const paid = Number(message.paidAmount ?? message.totalAmount ?? message.TotalAmount);
     const { data, error } = await db.rpc("confirm_booking", {
       p_payment_id: paymentId,
       p_paid: Number.isFinite(paid) ? paid : null,

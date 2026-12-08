@@ -6,14 +6,16 @@
 //
 // Applink's rule: answer every message straight away with HTTP 200 and
 // {"statusCode":"S1000","statusDetail":"Success"}, even if the message looks wrong,
-// and do the real work afterwards. The real work: saving a note to the log for every message,
-// and for payment results, confirming the booking (serial number + SMS). SMS replies come later.
+// and do the real work afterwards. The real work: saving a note to the log for every message;
+// for payment results, confirming the booking (serial number + SMS); for sign-up notices and incoming SMS,
+// keeping each patient's latest hidden ID (booking/subscribers.ts). SMS replies come later.
 import { Router, text, type NextFunction, type Request, type Response } from "express";
 import { timingSafeEqual } from "node:crypto";
 import { config } from "../config.js";
 import { writeLogLine } from "../log.js";
 import { settlePayment } from "../booking/confirm.js";
-import type { PaymentResultMessage } from "./types.js";
+import { onIncomingSms, onSubscriptionChange } from "../booking/subscribers.js";
+import type { IncomingSms, PaymentResultMessage, SubscriptionNotification } from "./types.js";
 
 const SUCCESS = { statusCode: "S1000", statusDetail: "Success" } as const;
 
@@ -135,9 +137,19 @@ applinkCallbacks.use(requireSecret);
 // Read every message as plain text first, so a broken message can't crash anything.
 applinkCallbacks.use(text({ type: () => true, limit: "100kb" }));
 
-applinkCallbacks.post("/sms/receive", acknowledgeThenRecord(smsReceiveKind));
+// A patient's SMS also updates their hidden ID if it changed (not for delivery reports sent here by mistake).
+applinkCallbacks.post(
+  "/sms/receive",
+  acknowledgeThenRecord(smsReceiveKind, async (body) => {
+    if (!looksLikeDeliveryReport(body)) await onIncomingSms(body as IncomingSms);
+  }),
+);
 applinkCallbacks.post("/sms/report", acknowledgeThenRecord("sms-delivery-report"));
-applinkCallbacks.post("/subscription/notify", acknowledgeThenRecord("subscription-notification"));
+// Sign-up notices (REGISTERED / UNREGISTERED) are matched to patients by their hidden ID.
+applinkCallbacks.post(
+  "/subscription/notify",
+  acknowledgeThenRecord("subscription-notification", (body) => onSubscriptionChange(body as SubscriptionNotification)),
+);
 // Payment results also confirm the booking: serial number + confirmation SMS (booking/confirm.ts).
 applinkCallbacks.post(
   "/caas/charging-notification",

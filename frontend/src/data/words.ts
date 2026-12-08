@@ -45,6 +45,8 @@ export const words = {
       skin: "Skin",
       kidney: "Kidney",
     } satisfies Record<DoctorType, string>,
+    // The button under "Or browse": the last list FastSerial AI set, or the default list
+    browseList: "Browse doctors list",
   },
 
   voice: {

@@ -1,10 +1,12 @@
 /*
   The booking "brain": which step the patient is on (phone number → sign-in code →
-  confirm → payment code → waiting → done), what each button does, and the problem
+  confirm → waiting → done; a payment code step only if the server asks for one, since
+  real Applink takes the money at the "Pay" tap), what each button does, and the problem
   message to show. Progress is saved on the phone for a few minutes, so if the page
   reloads while the patient reads the SMS code, they carry on where they were.
 */
 import { useCallback, useEffect, useState } from "react";
+import { words } from "@/data/words";
 import {
   BookingProblem,
   checkPaymentCode,
@@ -74,6 +76,12 @@ export function clearBookingProgress(doctorId: string, date: string) {
   } catch {
     // nothing to forget
   }
+}
+
+// The exact words on the number screen (title + grey line), sent with the sign-in code request:
+// the server saves them as the patient's agreement record
+function phoneScreenText(): string {
+  return `${words.booking.phoneTitle}. ${words.booking.phoneHint}`;
 }
 
 // Where to start: carry on from saved progress, otherwise the number screen (the user's choice: ask every time)
@@ -146,7 +154,7 @@ export function useBooking(doctorId: string, date: string) {
       return;
     }
     run(async () => {
-      const { signInId } = await sendSignInCode(phone);
+      const { signInId } = await sendSignInCode(phone, phoneScreenText());
       goTo({ step: "signInCode", signInId, phone, maskedPhone: maskPhoneNumber(phone) });
     });
   }
@@ -167,15 +175,16 @@ export function useBooking(doctorId: string, date: string) {
     });
   }
 
-  // Confirm screen: starts the ৳2 payment (Applink texts the payment code)
+  // Confirm screen: starts the ৳2 payment. Real Applink takes the money at this tap, so the patient goes
+  // straight to "Confirming your payment…"; the payment code screen only shows if the server asks for a code
   function pay() {
     run(async () => {
-      const { bookingId, amount } = await startPayment(requirePass(), doctorId, date);
-      goTo({ step: "payCode", bookingId, amount });
+      const { bookingId, amount, needsCode } = await startPayment(requirePass(), doctorId, date);
+      goTo({ step: needsCode === false ? "waiting" : "payCode", bookingId, amount });
     });
   }
 
-  // Payment code screen: checks the code; the serial is either ready or we wait for Banglalink
+  // Payment code screen (only when the server asked for a code): checks the code; the serial is either ready or we wait for Banglalink
   function checkPayment(code: string) {
     run(async () => {
       const answer = await checkPaymentCode(requirePass(), progress.bookingId ?? "", code);

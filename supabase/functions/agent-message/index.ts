@@ -8,7 +8,7 @@ import { tryUse } from "./limits.ts";
 import { BadRequest, checkRequest, languageProblem, toAgentAnswer } from "./rules.ts";
 
 // The website addresses allowed to call this from a browser (same as the booking server).
-const WEBSITE_ORIGINS = ["https://app-link-fast-serial.vercel.app", "http://localhost:3000"];
+const WEBSITE_ORIGINS = ["https://fastserial.vercel.app", "http://localhost:3000"];
 // Bigger requests than this are refused (20 messages of up to 1,000 characters fit easily).
 const MAX_BODY_BYTES = 64_000;
 

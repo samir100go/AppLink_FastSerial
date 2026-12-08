@@ -5,16 +5,19 @@
   with FastSerial AI, then shows the doctor list for that kind of doctor, set up as chosen.
   If the list was set by FastSerial AI, it shows "Best matches for you", the patient's own words
   in the search box at the top, and (if FastSerial AI heard danger signs) the red "Call 999" box.
+  When Home sends the patient to the chat, this list opens first and puts the chat on top of itself.
 */
-import { useMemo } from "react";
-import { useSearchParams } from "next/navigation";
+import { useEffect, useMemo } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { DoctorListScreen } from "@/components/DoctorListScreen";
 import type { Doctor } from "@/data/doctorTypes";
 import { problemDescription, useConversation } from "@/lib/agentConversation";
-import { listAddress, readListAddress } from "@/lib/listAddress";
+import { takeChatOverList } from "@/lib/appHistory";
+import { chatAddress, listAddress, readListAddress } from "@/lib/listAddress";
 
 // Shows the doctor list as the web address describes it
 export function DoctorListFromAddress({ doctors }: { doctors: Doctor[] }) {
+  const router = useRouter();
   const choices = readListAddress(useSearchParams());
   const conversation = useConversation();
   const setBySearch = conversation?.lastAnswer?.doctorType === choices.doctorType;
@@ -22,6 +25,12 @@ export function DoctorListFromAddress({ doctors }: { doctors: Doctor[] }) {
     () => doctors.filter((doctor) => doctor.doctorType === choices.doctorType),
     [doctors, choices.doctorType],
   );
+
+  // Opened by Home because FastSerial AI needs more information: open the chat on top straight away
+  // (only once; coming back from the chat shows this list normally)
+  useEffect(() => {
+    if (takeChatOverList()) router.push(chatAddress(null));
+  }, [router]);
 
   return (
     // A new address (e.g. a new search) starts the list afresh with its own choices

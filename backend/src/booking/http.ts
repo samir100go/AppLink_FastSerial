@@ -35,6 +35,7 @@ export function problemFromApplink(error: unknown, what: string): BookingProblem
       case "E1855":
         return new BookingProblem(400, "code_expired");
       case "E1326":
+      case "E1378": // "Insufficient balance." (what the real Applink sent on 28 Nov)
         return new BookingProblem(400, "not_enough_balance");
       case "E1308":
         return /balance/i.test(error.statusDetail)

@@ -1,8 +1,8 @@
 "use client";
 
 /*
-  The FastSerial AI chat, its own full-screen page (/chat). The Home page opens it when FastSerial AI
-  needs more information (or can't find the kind of doctor); the "AI Agent" button on the doctor list
+  The FastSerial AI chat, its own full-screen page (/chat). The Home page opens it (on top of the default
+  doctor list) when FastSerial AI needs more information or can't find the kind of doctor; the "AI Agent" button on the doctor list
   opens it with the list's current choices in the address (e.g. /chat?type=kidney&female=1).
   It shows the whole conversation; the patient answers by typing or Voice. Under FastSerial AI's newest
   answer, "See kidney doctors" opens the list with its latest choices, so new messages change the list.
@@ -17,7 +17,7 @@ import { saveConversation, useConversation, type ChatMessage } from "@/lib/agent
 import { cameFromInsideApp, noteInAppMove } from "@/lib/appHistory";
 import { toDateText } from "@/lib/days";
 import { NO_FILTERS } from "@/lib/filters";
-import { listAddress, readChatAddress } from "@/lib/listAddress";
+import { DEFAULT_LIST, listAddress, readChatAddress } from "@/lib/listAddress";
 
 const NOTHING_CHOSEN: CurrentChoices = { doctorType: null, careId: null, filters: NO_FILTERS };
 
@@ -76,10 +76,19 @@ export function ChatScreen() {
     router.push(listAddress({ doctorType: answer.doctorType, careId: answer.careId, filters: answer.filters }));
   }
 
-  // Back arrow: back to where the chat was opened from (Home or the list), or Home if opened from a link
+  // Back arrow: always to a doctor list, never Home (the user's choice).
+  // Opened from Home: the list FastSerial AI picked last (or the default list underneath, if it hasn't picked yet).
+  // Opened from the list: back to that list as it was. Opened from a link: the best list we know.
   function goBack() {
-    if (cameFromInsideApp()) router.back();
-    else router.push("/");
+    const aiPick = conversation?.lastAnswer;
+    if (!fromList && aiPick?.doctorType) {
+      noteInAppMove();
+      router.replace(listAddress({ doctorType: aiPick.doctorType, careId: aiPick.careId, filters: aiPick.filters }));
+    } else if (cameFromInsideApp()) {
+      router.back();
+    } else {
+      router.push(fromList ? listAddress(fromList) : DEFAULT_LIST);
+    }
   }
 
   return (

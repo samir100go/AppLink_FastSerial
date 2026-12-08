@@ -5,8 +5,10 @@
   problem (typing, or Voice in Bangla or English), and Search. FastSerial AI reads it and picks the
   kind of doctor, the reason and the filters, then the doctor list opens already set that way.
   If FastSerial AI needs more information (or it's a kind of doctor we don't have yet), the
-  FastSerial AI chat opens instead (/chat), so the patient can answer there.
-  "Or browse" links open the plain list of heart, skin or kidney doctors.
+  FastSerial AI chat opens instead (/chat), on top of the default doctor list, so the patient can
+  answer there and "back" leads to a doctor list rather than Home.
+  "Or browse" links open the plain list of heart, skin or kidney doctors, and "Browse doctors list"
+  opens the patient's last list (the one FastSerial AI set), or the default list if they haven't searched yet.
 */
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -16,10 +18,10 @@ import { DOCTOR_TYPES } from "@/data/doctorTypes";
 import { words } from "@/data/words";
 import { AgentProblem, MAX_LETTERS, askAgent, type AgentMessage } from "@/lib/agentApi";
 import { problemDescription, saveConversation, useConversation } from "@/lib/agentConversation";
-import { noteInAppMove } from "@/lib/appHistory";
+import { noteChatOverList, noteInAppMove } from "@/lib/appHistory";
 import { toDateText } from "@/lib/days";
 import { NO_FILTERS } from "@/lib/filters";
-import { browseAddress, chatAddress, listAddress } from "@/lib/listAddress";
+import { DEFAULT_LIST, browseAddress, listAddress } from "@/lib/listAddress";
 import { useVoiceInput, type VoiceLanguage } from "@/lib/useVoiceInput";
 
 // What shows under the search box: a hint ("tell us what's wrong first") or a problem
@@ -42,6 +44,11 @@ export function HomeScreen() {
   // What's in the box: null until the patient types, so the box starts with their last search (if any)
   const [draft, setDraft] = useState<string | null>(null);
   const text = draft ?? problemDescription(conversation) ?? "";
+  // "Browse doctors list": the list FastSerial AI set last (with its filters), or the default list
+  const lastPick = conversation?.lastAnswer;
+  const lastListAddress = lastPick?.doctorType
+    ? listAddress({ doctorType: lastPick.doctorType, careId: lastPick.careId, filters: lastPick.filters })
+    : DEFAULT_LIST;
   const [asking, setAsking] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);
   const [language, setLanguage] = useState<VoiceLanguage>("bn");
@@ -76,11 +83,14 @@ export function HomeScreen() {
       const answer = await askAgent(messages, nothingChosen, toDateText(new Date()));
       saveConversation({ messages: [...messages, { role: "agent", text: answer.reply, answer }], lastAnswer: answer });
       noteInAppMove();
-      router.push(
-        answer.doctorType
-          ? listAddress({ doctorType: answer.doctorType, careId: answer.careId, filters: answer.filters })
-          : chatAddress(null),
-      );
+      if (answer.doctorType) {
+        router.push(listAddress({ doctorType: answer.doctorType, careId: answer.careId, filters: answer.filters }));
+      } else {
+        // FastSerial AI needs more information: open the default doctor list, which opens the chat on top,
+        // so going back from the chat lands on a doctor list, not on Home (the user's choice)
+        noteChatOverList();
+        router.push(DEFAULT_LIST);
+      }
     } catch (problem) {
       setNotice({ kind: "problem", text: words.agent.errors[problem instanceof AgentProblem ? problem.code : "unknown"] });
     } finally {
@@ -174,6 +184,17 @@ export function HomeScreen() {
           </Link>
         ))}
       </nav>
+
+      <Link
+        href={lastListAddress}
+        onClick={noteInAppMove}
+        className="mt-5 flex min-h-12 items-center gap-2 rounded-full border border-line bg-white px-6 text-[15px] font-semibold text-brand active:border-muted"
+      >
+        {words.home.browseList}
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M5 12h14M13 6l6 6-6 6" />
+        </svg>
+      </Link>
     </main>
   );
 }

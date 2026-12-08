@@ -2,7 +2,7 @@
 
 /*
   A booking step where the patient types a code from an SMS. Used twice:
-  the sign-in code (first time only) and the payment code.
+  the sign-in code and the payment code (only if the server asks for one: real Applink takes the money at "Pay").
   The box is set up so phones can offer the code from the SMS with one tap.
 */
 import { useState } from "react";

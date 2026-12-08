@@ -35,6 +35,9 @@ export function browseAddress(doctorType: DoctorType): string {
   return listAddress({ doctorType, careId: null, filters: NO_FILTERS });
 }
 
+// The default doctor list (heart doctors, no filters), for when FastSerial AI hasn't picked a kind of doctor yet
+export const DEFAULT_LIST = "/doctors?type=heart";
+
 // The chat page's address. From the doctor list it carries what the list shows right now
 // (e.g. /chat?type=kidney&female=1), so FastSerial AI knows the patient's current filters
 export function chatAddress(choices: ListChoices | null): string {

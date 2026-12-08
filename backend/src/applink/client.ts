@@ -1,13 +1,15 @@
-// Talks to Applink for FastSerial: sign-in codes (OTP, which also subscribes the patient for free),
-// payments (CaaS: start the payment, then check the payment code) and SMS.
+// Talks to Applink for FastSerial: sign-in codes (OTP, which also subscribes the patient),
+// payments (CaaS) and SMS.
+// ⚠️ For our app, Applink's payment call TAKES THE MONEY AT ONCE (one step, no payment code; found 28 Nov).
+// Applink's docs describe a second step with a payment code; checkPaymentCode is kept for that case.
 // In practice mode it talks to the fake Applink on this computer instead (see APPLINK_MODE in .env).
 // Adapted from the official Applink plugin's TypeScript template. SERVER ONLY: it sends our API key.
 import { randomUUID } from "node:crypto";
 import { config } from "../config.js";
 import type {
   ApplinkAnswer,
+  ChargeAnswer,
   PaymentCheckAnswer,
-  PaymentStartAnswer,
   SignInCheckAnswer,
   SignInCodeAnswer,
   SmsAnswer,
@@ -31,6 +33,10 @@ export const PRACTICE_CODES: Record<string, string> = {
   "111111": "E1851", // code expired
   "222222": "E1326", // not enough balance
 };
+
+// In practice mode, a patient signed in with this number "has no balance": their payment result says
+// E1378 "Insufficient balance", the way the real Applink answered on 28 Nov. Never used with the real Applink.
+export const PRACTICE_NO_BALANCE_NUMBER = "01922222222";
 
 // In practice mode, asking for a sign-in code for this number fails the way the real Applink
 // did on 27 Nov (E1603, "temporary system error"), to test the "Applink isn't answering" screen.
@@ -65,6 +71,21 @@ export function toApplinkAddress(numberOrId: string): string {
   if (digits.startsWith("00")) digits = digits.slice(2);
   if (digits.startsWith("0")) digits = `880${digits.slice(1)}`;
   return `tel:${digits}`;
+}
+
+// Removes the "tel:" in front of an Applink ID. Applink's sign-up notices send the hidden ID without it,
+// while incoming SMS and our own requests use "tel:" + the ID, so IDs are always compared without it.
+export function withoutTel(id: string): string {
+  return (id ?? "").trim().replace(/^tel:/i, "");
+}
+
+// Gives Applink's address for a subscriber ID we got from Applink (hidden or not): always "tel:" + the ID.
+// Unlike toApplinkAddress, it never treats the ID as a phone number, so a hidden ID that happens to start
+// with "0" or "+" is sent exactly as Applink gave it.
+export function toSubscriberAddress(id: string): string {
+  const bare = withoutTel(id);
+  if (!bare) throw new Error("Empty subscriber ID");
+  return `tel:${bare}`;
 }
 
 // Makes a new unique payment ID (Applink calls it externalTrxId). Save it BEFORE starting the payment,
@@ -142,8 +163,9 @@ export async function sendSignInCode(phone: string): Promise<string> {
   return String(answer.referenceNo);
 }
 
-// Checks the sign-in code the patient typed. If it's right, Applink subscribes them to FastSerial (free)
-// and gives back their subscriberId, which we use for payments and SMS from then on.
+// Checks the sign-in code the patient typed. If it's right, Applink subscribes them to FastSerial by itself
+// (today ৳1/day + tax; a REGISTERED notice arrives seconds later) and gives back their hidden subscriberId,
+// which we use for payments and SMS from then on.
 export async function checkSignInCode(
   referenceNo: string,
   code: string,
@@ -158,44 +180,52 @@ export async function checkSignInCode(
   return { subscriberId: String(answer.subscriberId), subscriptionStatus: String(answer.subscriptionStatus ?? "") };
 }
 
-// Starts a payment (CaaS step 1): Applink texts the patient a payment code. Nothing is paid yet.
-// The payment ID must already be saved in our database. Gives back Applink's private
-// requestCorrelator, which is needed to check the payment code.
-export async function startPayment(input: { subscriberId: string; amount: string; paymentId: string }): Promise<string> {
-  const answer = await send<PaymentStartAnswer>(
-    "start payment",
+// Charges the patient's Banglalink balance (CaaS). IN REAL MODE THIS TAKES REAL MONEY AT ONCE:
+// only call it after the patient tapped "Pay" with the amount on screen, and never call it again to "retry".
+// The payment ID must already be saved in our database, so Applink's payment result can be matched.
+// The payment is only final when Applink's payment result message arrives (confirm.ts).
+// Gives back codeReference: null when no payment code is needed (our app today: the money is already
+// moving), or Applink's private requestCorrelator if Applink texted a payment code (its documented two steps).
+export async function chargeBalance(input: {
+  subscriberId: string;
+  amount: string;
+  paymentId: string;
+}): Promise<{ codeReference: string | null }> {
+  const answer = await send<ChargeAnswer>(
+    "charge",
     "/caas/direct/debit",
     {
       externalTrxId: input.paymentId,
       amount: toMoney(input.amount),
-      paymentInstrumentName: "Mobile Account",
-      subscriberId: toApplinkAddress(input.subscriberId),
+      paymentInstrumentName: "Mobile Account", // with a space: "MobileAccount" gives E1371 here
+      subscriberId: toSubscriberAddress(input.subscriberId),
       Currency: "BDT", // capital C, as Applink wants it here
     },
     { alsoFine: ["P1003"] },
   );
-  if (!answer.requestCorrelator) throw new ApplinkError("UNKNOWN", "No requestCorrelator in the answer", "start payment");
-  return String(answer.requestCorrelator);
+  return { codeReference: answer.requestCorrelator ? String(answer.requestCorrelator) : null };
 }
 
-// Checks the payment code the patient typed (CaaS step 2). In real mode THIS MOVES REAL MONEY.
+// Checks a payment code the patient typed (CaaS step 2), only when chargeBalance gave a codeReference
+// (never for our app today). In real mode THIS MOVES REAL MONEY.
 // It isn't the end: the payment is only final when Applink's payment result message arrives.
 // Never start the payment again to "retry" — that would be a second payment.
 export async function checkPaymentCode(input: { requestCorrelator: string; code: string; subscriberId: string }): Promise<void> {
   await send<PaymentCheckAnswer>(
     "check payment code",
     "/caas/otp/verify",
-    { referenceNo: input.requestCorrelator, otp: input.code, sourceAddress: toApplinkAddress(input.subscriberId) },
+    { referenceNo: input.requestCorrelator, otp: input.code, sourceAddress: toSubscriberAddress(input.subscriberId) },
     { practiceTrigger: input.code },
   );
 }
 
-// Sends an SMS to one patient. It comes from our default sender address, 21213.
+// Sends an SMS to one patient. It comes from our default sender address, 21213. With number masking on,
+// it must go to the patient's LATEST hidden ID (the plain number gives E1951).
 export async function sendSms(subscriberId: string, message: string): Promise<void> {
   const answer = await send<SmsAnswer>("send SMS", "/sms/send", {
     version: "1.0",
     message,
-    destinationAddresses: [toApplinkAddress(subscriberId)],
+    destinationAddresses: [toSubscriberAddress(subscriberId)],
   });
   const forPatient = answer.destinationResponses?.[0];
   if (forPatient?.statusCode && forPatient.statusCode !== "S1000") {

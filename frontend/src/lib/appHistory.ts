@@ -18,6 +18,22 @@ export function cameFromInsideApp(): boolean {
   return movedInsideApp;
 }
 
+// When Home opens the chat (FastSerial AI needs more information), it first opens the default doctor
+// list and asks it to open the chat on top, so going back from the chat (arrow or phone button) lands on a list
+let chatOverList = false;
+
+// Notes that the doctor list about to open should open the chat on top of itself straight away
+export function noteChatOverList() {
+  chatOverList = true;
+}
+
+// Checks (once) whether the doctor list should open the chat on top of itself; the note is then forgotten
+export function takeChatOverList(): boolean {
+  const waiting = chatOverList;
+  chatOverList = false;
+  return waiting;
+}
+
 // How many bookings have finished since the app opened (goes up by one each time "Done" is pressed)
 let finishedBookings = 0;
 const finishedListeners = new Set<() => void>();

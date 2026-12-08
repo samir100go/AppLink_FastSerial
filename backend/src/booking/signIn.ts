@@ -1,19 +1,23 @@
 // Sign-in for booking (step 4): the patient types their Banglalink number, Applink texts a code,
-// the patient types the code, and Applink subscribes them to FastSerial (free). The phone then
-// keeps a sign-in pass, so next time it skips straight to paying.
-//   POST /sign-in/send-code   {"phone":"01912345678"}           → {"signInId":"..."}
+// the patient types the code, and Applink subscribes them to FastSerial (today ৳1/day + tax, set by Applink).
+// The phone then keeps a sign-in pass, so next time it skips straight to paying.
+//   POST /sign-in/send-code   {"phone":"01912345678","shownText":"..."} → {"signInId":"..."}
+//                             (shownText, optional: the exact words on the number screen, max 500 characters)
 //   POST /sign-in/check-code  {"signInId":"...","code":"123456"} → {"pass":"...","phoneEnding":"678"}
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { Router, type NextFunction, type Request, type Response } from "express";
-import { checkSignInCode, sendSignInCode } from "../applink/client.js";
+import { checkSignInCode, sendSignInCode, toSubscriberAddress } from "../applink/client.js";
 import { db, failIfError } from "../db.js";
 import { BookingProblem, note, problemFromApplink } from "./http.js";
 import { RateLimit } from "./limits.js";
 import { hideNumber, isBanglalink, toLocalNumber } from "./phone.js";
 
-// The exact words on the phone number screen. Applink requires us to save what the patient saw
-// when they agreed to join. Keep in step with frontend/src/data/words.ts (phoneTitle + phoneHint).
-const CONSENT_TEXT = "Enter your Banglalink number. We'll text you a code to sign in. Joining FastSerial is free.";
+// Applink requires us to save what the patient saw when they agreed to join. The screens send the exact
+// words as shownText. Screens from before 8 Dec don't, so for them we save the words those screens showed
+// (frontend/src/data/words.ts phoneTitle + phoneHint as of 3 Dec).
+const OLD_SCREEN_TEXT = "Enter your Banglalink number. We'll text you a code to sign in. Joining FastSerial is free.";
+// The longest shownText we keep.
+const MAX_SHOWN_TEXT = 500;
 
 // Applink's sign-in codes last 5 minutes; we forget a sign-in after that too.
 const CODE_LIFETIME_MS = 5 * 60_000;
@@ -25,7 +29,7 @@ const codesPerNumber = new RateLimit(3, 15);
 const codesPerAddress = new RateLimit(10, 60);
 
 // Sign-ins waiting for their code, kept in memory: the Applink reference never leaves the server.
-type PendingSignIn = { phone: string; referenceNo: string; expiresAt: number; tries: number };
+type PendingSignIn = { phone: string; referenceNo: string; expiresAt: number; tries: number; consentText: string };
 const pending = new Map<string, PendingSignIn>();
 
 // The patient the pass belongs to, available to the payment addresses after requirePatient.
@@ -37,18 +41,26 @@ function hashPass(pass: string): string {
   return createHash("sha256").update(pass).digest("hex");
 }
 
+// Tidies the words the screen says it showed (spaces squeezed, at most 500 characters), or gives the
+// old screens' words when none were sent.
+function consentTextFrom(shownText: unknown): string {
+  const tidy = typeof shownText === "string" ? shownText.replace(/\s+/g, " ").trim().slice(0, MAX_SHOWN_TEXT) : "";
+  return tidy || OLD_SCREEN_TEXT;
+}
+
 // Throws away sign-ins whose 5 minutes are over.
 function forgetExpired(): void {
   const now = Date.now();
   for (const [id, signIn] of pending) if (signIn.expiresAt < now) pending.delete(id);
 }
 
-// Saves the patient (or updates a returning one) with their Applink ID and a fresh consent record.
-async function savePatient(phone: string, subscriberId: string): Promise<string> {
+// Saves the patient (or updates a returning one) with their newest Applink ID ("tel:" + the hidden ID)
+// and a fresh consent record.
+async function savePatient(phone: string, subscriberId: string, consentText: string): Promise<string> {
   const { data, error } = await db
     .from("patients")
     .upsert(
-      { phone, subscriber_id: subscriberId, consent_text: CONSENT_TEXT, consented_at: new Date().toISOString() },
+      { phone, subscriber_id: toSubscriberAddress(subscriberId), consent_text: consentText, consented_at: new Date().toISOString() },
       { onConflict: "phone" },
     )
     .select("id")
@@ -82,7 +94,13 @@ async function sendCode(req: Request, res: Response): Promise<void> {
     throw problemFromApplink(error, "send a sign-in code");
   }
   const signInId = randomUUID();
-  pending.set(signInId, { phone, referenceNo, expiresAt: Date.now() + CODE_LIFETIME_MS, tries: 0 });
+  pending.set(signInId, {
+    phone,
+    referenceNo,
+    expiresAt: Date.now() + CODE_LIFETIME_MS,
+    tries: 0,
+    consentText: consentTextFrom(req.body?.shownText),
+  });
   note(`Sign-in code sent to ${hideNumber(phone)}`);
   res.json({ signInId });
 }
@@ -112,7 +130,7 @@ async function checkCode(req: Request, res: Response): Promise<void> {
     throw problem;
   }
   pending.delete(signInId);
-  const patientId = await savePatient(signIn.phone, subscriberId);
+  const patientId = await savePatient(signIn.phone, subscriberId, signIn.consentText);
   const pass = await createPass(patientId);
   note(`Signed in and subscribed: ${hideNumber(signIn.phone)}`);
   res.json({ pass, phoneEnding: signIn.phone.slice(-3) });
