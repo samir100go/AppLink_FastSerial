@@ -1,24 +1,25 @@
 /*
-  Booking step 6: "Your serial is #16", with the doctor, day, time and address,
-  what's left to pay at the chamber, and a note that the same details came by SMS.
+  Booking, the last screen: "Your serial is #16" (the doctor, day, time and address are on top of every
+  booking screen, see BookingScreen.tsx), "You pre-booked for ৳97 and saved ৳100. Pay ৳803 at the chamber." (amounts from the server),
+  and a note that the same details came by SMS (FastSerial Plus and Plus members), or, for
+  pre-book only (no SMS), "No SMS with pre-book only: take a screenshot.".
 */
 import { primaryButton } from "@/components/booking/bookingStyles";
-import type { Doctor } from "@/data/doctorTypes";
 import { words } from "@/data/words";
-import { BOOKING_FEE } from "@/lib/bookingApi";
-import { formatChamberHours, formatFee } from "@/lib/days";
+import type { Offer } from "@/lib/bookingApi";
+import { formatFee } from "@/lib/days";
 
 type DoneStepProps = {
-  doctor: Doctor;
-  dayLabel: string; // e.g. "Sat 28 Nov"
   serialNumber: number | undefined;
-  amountPaid: number | undefined; // the booking fee the server charged
+  offer: Offer | undefined; // the offer that was booked (for "pre-booked for ৳97 and saved ৳100")
+  payAtChamber: number | undefined; // from the server
+  sms: boolean; // whether the serial was also sent by SMS
   onDone: () => void;
 };
 
-// Shows the serial number and the visit details
-export function DoneStep({ doctor, dayLabel, serialNumber, amountPaid, onDone }: DoneStepProps) {
-  const paid = amountPaid ?? BOOKING_FEE;
+// Shows the serial number and what was paid
+export function DoneStep({ serialNumber, offer, payAtChamber, sms, onDone }: DoneStepProps) {
+  const rest = payAtChamber ?? offer?.payAtChamber;
 
   return (
     <div className="flex flex-col gap-5">
@@ -30,18 +31,16 @@ export function DoneStep({ doctor, dayLabel, serialNumber, amountPaid, onDone }:
         <div className="text-[56px] font-semibold leading-none tracking-tight text-brand">#{serialNumber ?? "–"}</div>
       </div>
 
-      <div className="flex flex-col gap-1 rounded-xl border border-line-soft bg-quote px-4 py-3.5">
-        <div className="text-[16px] font-semibold">{doctor.name}</div>
-        <div className="text-[14px] font-medium">
-          {dayLabel} · {formatChamberHours(doctor.chamber)}
-        </div>
-        <div className="text-[13.5px] leading-snug text-body">{doctor.address}</div>
-      </div>
-
-      <p className="m-0 text-[14.5px] leading-snug">
-        {words.booking.paidPart(formatFee(paid), formatFee(doctor.fee), formatFee(Math.max(doctor.fee - paid, 0)))}
-      </p>
-      <p className="m-0 text-[13.5px] text-muted">{words.booking.sentBySms}</p>
+      {offer && rest !== undefined && (
+        <p className="m-0 text-[14.5px] leading-snug">
+          {words.booking.prebookedLine(formatFee(offer.shownPrice), formatFee(offer.discount), formatFee(rest))}
+        </p>
+      )}
+      {sms ? (
+        <p className="m-0 text-[13.5px] text-muted">{words.booking.sentBySms}</p>
+      ) : (
+        <p className="m-0 rounded-xl bg-brand-soft px-3.5 py-3 text-[14px] font-medium leading-snug text-brand-ink">{words.booking.screenshotTip}</p>
+      )}
 
       <button type="button" onClick={onDone} className={primaryButton}>
         {words.booking.done}

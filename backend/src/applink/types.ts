@@ -39,6 +39,18 @@ export interface ChargeAnswer extends ApplinkAnswer {
 // The money is only final when Applink's payment result message (the charging notification) arrives.
 export type PaymentCheckAnswer = ApplinkAnswer;
 
+// Answer to "is this subscription on?" (/subscription/getSubscriberChargingInfo). The real Applink calls
+// the list subscriberInfo (seen 28 Nov); the docs call it destinationResponses.
+export interface SubscriptionStatusAnswer extends ApplinkAnswer {
+  subscriberInfo?: { subscriberId?: string; subscriptionStatus?: string }[];
+  destinationResponses?: { subscriberId?: string; subscriptionStatus?: string }[];
+}
+
+// Answer to "start / stop this subscription" (/subscription/send).
+export interface SubscriptionChangeAnswer extends ApplinkAnswer {
+  subscriptionStatus?: string;
+}
+
 // Answer to "send this SMS".
 export interface SmsAnswer extends ApplinkAnswer {
   destinationResponses?: { address?: string; statusCode?: string; statusDetail?: string }[];

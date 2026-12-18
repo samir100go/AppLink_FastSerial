@@ -25,14 +25,16 @@ export function CareChips({ doctorType, selected, onSelect }: CareChipsProps) {
     const row = rowRef.current;
     const picked = row?.querySelector<HTMLElement>("[aria-pressed='true']");
     if (!row || !picked) return;
-    row.scrollLeft = picked.offsetLeft - (row.clientWidth - picked.offsetWidth) / 2;
+    // Measured from the row itself: on computers the row doesn't start at the left edge of the page
+    const fromRowStart = picked.getBoundingClientRect().left - row.getBoundingClientRect().left + row.scrollLeft;
+    row.scrollLeft = fromRowStart - (row.clientWidth - picked.offsetWidth) / 2;
     // Only when the row first appears: later picks are made by the patient, who can already see them
   }, []);
 
   return (
     <section className="pt-1 pb-3">
       <div className="px-4 pb-2 text-[13px] font-medium text-muted">{words.care.question}</div>
-      <div ref={rowRef} className="no-scrollbar flex gap-2 overflow-x-auto px-4">
+      <div ref={rowRef} className="no-scrollbar soft-ends flex gap-2 overflow-x-auto px-4">
         {CARE_IDS_BY_TYPE[doctorType].map((id) => {
           const isSelected = id === selected;
           return (

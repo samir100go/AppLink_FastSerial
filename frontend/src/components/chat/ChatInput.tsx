@@ -4,7 +4,7 @@
   The answer box at the bottom of the FastSerial AI chat: type a message (Enter sends) or use
   Voice (same as the Home page: stays on until tapped, 3 minutes at most, বাংলা / EN), then Send.
 */
-import { useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { VoiceControls } from "@/components/home/VoiceControls";
 import { words } from "@/data/words";
 import { MAX_LETTERS } from "@/lib/agentApi";
@@ -18,19 +18,37 @@ type ChatInputProps = {
   startLanguage: VoiceLanguage; // Voice starts in the language the patient has been using
 };
 
+// Makes the box as tall as its text (up to a few lines, then it scrolls)
+function fitToText(box: HTMLTextAreaElement) {
+  box.style.height = "auto";
+  box.style.height = `${box.scrollHeight}px`;
+}
+
 // The answer box, Send button and Voice
 export function ChatInput({ value, onChange, onSend, busy, startLanguage }: ChatInputProps) {
   const [language, setLanguage] = useState<VoiceLanguage>(startLanguage);
   const voice = useVoiceInput();
   const boxRef = useRef<HTMLTextAreaElement>(null);
 
-  // Makes the box grow with the text (up to a few lines, then it scrolls)
+  // The box grows with the text
   useLayoutEffect(() => {
+    if (boxRef.current) fitToText(boxRef.current);
+  }, [value]);
+
+  // … and fits again when its width changes: the chat column is still very narrow for a moment while the
+  // doctor list opens on a computer (which left the empty box far too tall), and the window can be resized
+  useEffect(() => {
     const box = boxRef.current;
     if (!box) return;
-    box.style.height = "auto";
-    box.style.height = `${box.scrollHeight}px`;
-  }, [value]);
+    let lastWidth = 0;
+    const watcher = new ResizeObserver(() => {
+      if (box.offsetWidth === lastWidth) return;
+      lastWidth = box.offsetWidth;
+      fitToText(box);
+    });
+    watcher.observe(box);
+    return () => watcher.disconnect();
+  }, []);
 
   // Send: stops the microphone first, so the last words are included
   function send(event?: FormEvent) {

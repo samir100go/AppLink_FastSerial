@@ -3,12 +3,14 @@
 // and that ID CHANGES every time someone leaves and joins again (found 29 Nov). So:
 //   - signing in with a code saves the newest ID with the typed number (signIn.ts);
 //   - an incoming SMS gives both the real number and the newest hidden ID, so the saved ID is updated here;
-//   - sign-up notices (REGISTERED / UNREGISTERED) are matched by ID, always compared without "tel:".
+//   - sign-up notices (REGISTERED / UNREGISTERED) are matched by ID, always compared without "tel:":
+//     REGISTERED starts a waiting FastSerial Plus membership (and its serial), UNREGISTERED ends one.
 // Called by the Applink receivers (applink/callbacks.ts), after Applink already got its S1000 answer.
 import { toSubscriberAddress, withoutTel } from "../applink/client.js";
 import type { IncomingSms, SubscriptionNotification } from "../applink/types.js";
 import { db, failIfError } from "../db.js";
 import { note } from "./http.js";
+import { activateBySubscriber, endBySubscriber } from "./memberships.js";
 import { toLocalNumber } from "./phone.js";
 
 // Finds the patients saved with this Applink ID (saved with or without "tel:").
@@ -20,8 +22,8 @@ export async function patientsWithId(id: string): Promise<{ id: string; phone: s
   return (data ?? []) as { id: string; phone: string }[];
 }
 
-// Handles one sign-up notice from Applink. For now it notes whether the ID belongs to a patient we know;
-// FastSerial Plus (Part 2) will start and end memberships here.
+// Handles one sign-up notice from Applink: REGISTERED starts the FastSerial Plus membership waiting for it
+// (the first booking gets its serial + SMS); UNREGISTERED ("STOP serial", or our own stop) ends one.
 export async function onSubscriptionChange(message: SubscriptionNotification): Promise<void> {
   const id = withoutTel(String(message.subscriberId ?? ""));
   const status = String(message.status ?? "").toUpperCase();
@@ -29,6 +31,8 @@ export async function onSubscriptionChange(message: SubscriptionNotification): P
     note("Sign-up notice without an ID: ignored");
     return;
   }
+  if (status === "REGISTERED" && (await activateBySubscriber(id)) > 0) return;
+  if (status === "UNREGISTERED" && (await endBySubscriber(id)) > 0) return;
   const known = (await patientsWithId(id)).length > 0;
   if (status === "REGISTERED") {
     note(known ? "Sign-up notice: a patient's subscription started (REGISTERED)"

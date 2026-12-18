@@ -33,6 +33,15 @@
   /* Light grey background behind patient quotes */
   --color-quote: #f7f5f2;
 
+  /* Doctor list on tablets and computers (look A1, the user's choice): soft warm background with floating panels.
+     backdrop = the background, edge = thin line around cards and the chat, edge-strong = the clearer line around the map */
+  --color-backdrop: #f1ece5;
+  --color-edge: #ddd5ca;
+  --color-edge-strong: #bdb2a4;
+  --shadow-card: 0 1px 3px rgb(60 45 30 / 0.06);
+  --shadow-panel: 0 1px 2px rgb(60 45 30 / 0.04), 0 8px 24px rgb(60 45 30 / 0.07);
+  --shadow-map: 0 2px 4px rgb(60 45 30 / 0.08), 0 10px 28px rgb(60 45 30 / 0.14);
+
   /* Emergency red: the "This could be an emergency · Call 999" box */
   --color-danger: #c62828;
   --color-danger-soft: #fdecea;
@@ -50,6 +59,17 @@ body {
   background: var(--color-page);
   color: var(--color-ink);
   -webkit-tap-highlight-color: transparent;
+}
+
+/* Tablets and computers, while the doctor list is showing (lib/screenSize.ts adds "wide-page") */
+@media (min-width: 768px) {
+  body.wide-page {
+    background: var(--color-backdrop);
+  }
+  /* Rows you swipe sideways fade out at their ends instead of being cut off in the middle of the page */
+  body.wide-page .soft-ends {
+    mask-image: linear-gradient(to right, transparent, black 16px, black calc(100% - 16px), transparent);
+  }
 }
 
 /* Hides the scroll bar on rows you swipe sideways (filters, day boxes) */

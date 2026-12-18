@@ -6,7 +6,8 @@
 //   POST /sign-in/check-code  {"signInId":"...","code":"123456"} → {"pass":"...","phoneEnding":"678"}
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { Router, type NextFunction, type Request, type Response } from "express";
-import { checkSignInCode, sendSignInCode, toSubscriberAddress } from "../applink/client.js";
+import { config } from "../config.js";
+import { checkSignInCode, isPracticeId, practiceIdFor, sendSignInCode, toSubscriberAddress } from "../applink/client.js";
 import { db, failIfError } from "../db.js";
 import { BookingProblem, note, problemFromApplink } from "./http.js";
 import { RateLimit } from "./limits.js";
@@ -36,9 +37,12 @@ const pending = new Map<string, PendingSignIn>();
 export type SignedInPatient = { id: string; phone: string; subscriberId: string };
 
 // Makes the scrambled copy (hash) of a pass that the database keeps. The pass itself is never saved,
-// so even someone who saw the database couldn't sign in as a patient.
-function hashPass(pass: string): string {
-  return createHash("sha256").update(pass).digest("hex");
+// so even someone who saw the database couldn't sign in as a patient. Also used for pre-book only's booking pass.
+// Practice passes are scrambled with a different prefix, so a pass made on the Mac's practice server (where any
+// code works) is never accepted by the real server, which shares the database, and the other way round.
+export function hashPass(pass: string): string {
+  const prefix = config.applinkMode === "practice" ? "practice:" : "";
+  return createHash("sha256").update(prefix + pass).digest("hex");
 }
 
 // Tidies the words the screen says it showed (spaces squeezed, at most 500 characters), or gives the
@@ -55,8 +59,15 @@ function forgetExpired(): void {
 }
 
 // Saves the patient (or updates a returning one) with their newest Applink ID ("tel:" + the hidden ID)
-// and a fresh consent record.
-async function savePatient(phone: string, subscriberId: string, consentText: string): Promise<string> {
+// and a fresh consent record. Also used by FastSerial Plus (plus.ts).
+// In practice mode it never replaces a REAL hidden ID with a practice one (practice and real share the
+// database, and someone may type their real number into a practice test).
+export async function savePatient(phone: string, subscriberId: string, consentText: string): Promise<string> {
+  if (config.applinkMode === "practice") {
+    const { data: existing, error: findError } = await db.from("patients").select("subscriber_id").eq("phone", phone).maybeSingle();
+    failIfError(findError, "find patient");
+    if (existing && !isPracticeId(existing.subscriber_id as string)) subscriberId = existing.subscriber_id as string;
+  }
   const { data, error } = await db
     .from("patients")
     .upsert(
@@ -70,11 +81,19 @@ async function savePatient(phone: string, subscriberId: string, consentText: str
 }
 
 // Makes a new sign-in pass for a patient: a long random word the phone keeps.
-async function createPass(patientId: string): Promise<string> {
+export async function createPass(patientId: string): Promise<string> {
   const pass = randomBytes(32).toString("base64url");
   const { error } = await db.from("sign_in_passes").insert({ pass_hash: hashPass(pass), patient_id: patientId });
   failIfError(error, "save sign-in pass");
   return pass;
+}
+
+// Checks the per-number and per-internet-address limits before a code SMS is sent (each one is a paid SMS
+// for us). Answers too_many_tries when over. Also used by FastSerial Plus.
+export function allowCodeRequest(phone: string, address: string | undefined): void {
+  if (!codesPerAddress.tryUse(address ?? "unknown") || !codesPerNumber.tryUse(phone)) {
+    throw new BookingProblem(429, "too_many_tries");
+  }
 }
 
 // "Text me a code": checks the number, then asks Applink to send the sign-in code.
@@ -82,9 +101,7 @@ async function sendCode(req: Request, res: Response): Promise<void> {
   const phone = toLocalNumber(req.body?.phone);
   if (!phone) throw new BookingProblem(400, "bad_number");
   if (!isBanglalink(phone)) throw new BookingProblem(400, "not_banglalink");
-  if (!codesPerAddress.tryUse(req.ip ?? "unknown") || !codesPerNumber.tryUse(phone)) {
-    throw new BookingProblem(429, "too_many_tries");
-  }
+  allowCodeRequest(phone, req.ip);
   forgetExpired();
 
   let referenceNo: string;
@@ -130,28 +147,41 @@ async function checkCode(req: Request, res: Response): Promise<void> {
     throw problem;
   }
   pending.delete(signInId);
+  if (config.applinkMode === "practice") subscriberId = practiceIdFor(signIn.phone); // see practiceIdFor
   const patientId = await savePatient(signIn.phone, subscriberId, signIn.consentText);
   const pass = await createPass(patientId);
   note(`Signed in and subscribed: ${hideNumber(signIn.phone)}`);
   res.json({ pass, phoneEnding: signIn.phone.slice(-3) });
 }
 
-// Finds the signed-in patient from the "Authorization: Bearer <pass>" header and keeps them in
-// res.locals.patient. No pass, or an unknown one, is answered with 401 signed_out.
-export async function requirePatient(req: Request, res: Response, next: NextFunction): Promise<void> {
-  const match = /^Bearer\s+([A-Za-z0-9_-]{20,})$/.exec(req.headers.authorization ?? "");
-  if (!match) throw new BookingProblem(401, "signed_out");
-  const passHash = hashPass(match[1]);
+// Reads the pass from an "Authorization: Bearer <pass>" header, or gives null.
+export function passFromHeader(header: string | undefined): string | null {
+  return /^Bearer\s+([A-Za-z0-9_-]{20,})$/.exec(header ?? "")?.[1] ?? null;
+}
+
+// Finds the signed-in patient a pass belongs to, or gives null for an unknown pass.
+export async function findPatientByPass(pass: string): Promise<SignedInPatient | null> {
+  const passHash = hashPass(pass);
   const { data, error } = await db
     .from("sign_in_passes")
-    .select("patient_id, patients (id, phone, subscriber_id)")
+    .select("patients (id, phone, subscriber_id)")
     .eq("pass_hash", passHash)
     .maybeSingle();
   failIfError(error, "find sign-in pass");
   const patient = data?.patients as unknown as { id: string; phone: string; subscriber_id: string } | null;
-  if (!patient) throw new BookingProblem(401, "signed_out");
-  res.locals.patient = { id: patient.id, phone: patient.phone, subscriberId: patient.subscriber_id } satisfies SignedInPatient;
+  if (!patient) return null;
   void db.from("sign_in_passes").update({ last_used_at: new Date().toISOString() }).eq("pass_hash", passHash).then();
+  return { id: patient.id, phone: patient.phone, subscriberId: patient.subscriber_id };
+}
+
+// Finds the signed-in patient from the "Authorization: Bearer <pass>" header and keeps them in
+// res.locals.patient. No pass, or an unknown one, is answered with 401 signed_out.
+export async function requirePatient(req: Request, res: Response, next: NextFunction): Promise<void> {
+  const pass = passFromHeader(req.headers.authorization);
+  if (!pass) throw new BookingProblem(401, "signed_out");
+  const patient = await findPatientByPass(pass);
+  if (!patient) throw new BookingProblem(401, "signed_out");
+  res.locals.patient = patient;
   next();
 }
 

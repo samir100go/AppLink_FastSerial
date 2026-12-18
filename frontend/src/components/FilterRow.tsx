@@ -70,7 +70,7 @@ export function FilterRow({ filters, onChange, onOpenMore }: FilterRowProps) {
 
   return (
     <>
-      <div className="no-scrollbar flex gap-1.5 overflow-x-auto px-4 py-2.5">
+      <div className="no-scrollbar soft-ends flex gap-1.5 overflow-x-auto px-4 py-2.5">
         {(Object.keys(MENUS) as MainFilter[]).map((key) => {
           const chosen = getChosenLabel(key, filters);
           return chosen ? (

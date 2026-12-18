@@ -3,10 +3,13 @@
 /*
   A panel that slides up from the bottom of the screen (used for the doctor
   pop-up and the filter choices). It closes when you swipe it down, tap the
-  dimmed area, tap ×, or press the phone's back button.
+  dimmed area, tap ×, or press the phone's back button. On tablets and computers
+  it slides up right over the doctor list's column (the user's choice 3C): on the right next to the map,
+  or in the middle on big screens (map on the left, chat on the right).
 */
 import { useRef, useState, type ReactNode, type TouchEvent } from "react";
 import { words } from "@/data/words";
+import { LIST_COLUMN_WIDTH } from "@/lib/screenSize";
 import { useBackButtonClose, useLockPageScroll } from "@/lib/useOverlay";
 
 type BottomSheetProps = {
@@ -83,7 +86,7 @@ export function BottomSheet({ name, label, open, onClose, tall = false, footer, 
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
         style={{ transform: panelPosition }}
-        className={`absolute inset-x-0 bottom-0 mx-auto flex w-full max-w-md flex-col rounded-t-2xl bg-white shadow-[0_-8px_32px_rgba(0,0,0,0.18)] ${
+        className={`absolute inset-x-0 bottom-0 mx-auto flex w-full max-w-md flex-col rounded-t-2xl bg-white shadow-[0_-8px_32px_rgba(0,0,0,0.18)] md:right-(--gap) md:left-auto md:mx-0 md:max-w-none xl:inset-x-0 xl:mx-auto ${LIST_COLUMN_WIDTH} ${
           tall ? "h-[92dvh]" : "max-h-[85dvh]"
         } ${dragY > 0 ? "" : "transition-transform duration-300 ease-out"}`}
       >

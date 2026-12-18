@@ -83,6 +83,25 @@ function readWebsiteOrigins(): string[] {
     .filter(Boolean);
 }
 
+export type PricingMode = "testing" | "launch";
+
+// Reads which prices the two offers use (Part 2, 8 Dec): "testing" (the default) = what Applink really charges
+// today (৳1/day subscription, ৳2 per payment; shown in brackets on the pay buttons; Plus stops after 1 day),
+// or "launch" = the planned prices only (৳10 per payment, Plus stops after 30 days, no brackets).
+function readPricingMode(): PricingMode {
+  const mode = (optionalSetting("PRICING") ?? "testing").toLowerCase();
+  if (mode !== "testing" && mode !== "launch") throw new Error(`PRICING must be "testing" or "launch", got "${mode}".`);
+  return mode;
+}
+
+// Reads an on/off setting, e.g. PREBOOK_ONLY=off.
+function readOnOff(name: string, fallback: boolean): boolean {
+  const value = optionalSetting(name)?.toLowerCase();
+  if (value === undefined) return fallback;
+  if (value === "on" || value === "off") return value === "on";
+  throw new Error(`${name} must be "on" or "off", got "${value}".`);
+}
+
 // Reads where the server listens: "127.0.0.1" (only this computer, the normal case) or "0.0.0.0" (also
 // phones on the same network, for the practice demo over a phone hotspot: "npm run start:hotspot").
 // The real server (APPLINK_MODE=real) may only listen on 127.0.0.1, behind Caddy.
@@ -115,4 +134,7 @@ export const config = {
   supabaseSecretKey: requireSetting("SUPABASE_SECRET_KEY"),
   websiteOrigins: readWebsiteOrigins(),
   listenAddress: readListenAddress(applinkMode),
+  // The two offers (Part 2): which prices, and whether "pre-book only" is offered (the user's choice: on).
+  pricing: readPricingMode(),
+  prebookOn: readOnOff("PREBOOK_ONLY", true),
 };

@@ -1,92 +1,41 @@
 /*
-  The booking "brain": which step the patient is on (phone number → sign-in code →
-  confirm → waiting → done; a payment code step only if the server asks for one, since
-  real Applink takes the money at the "Pay" tap), what each button does, and the problem
-  message to show. Progress is saved on the phone for a few minutes, so if the page
-  reloads while the patient reads the SMS code, they carry on where they were.
+  The booking "brain": which step the patient is on, what each button does, and the problem
+  message to show. Two-offer booking (9 Dec):
+    number → offer cards → "Choose Plus" → Plus code (typing it starts Plus) → waiting → serial
+    number → (a Plus member's saved number) member screen → "Book for ৳13.90" → waiting → serial
+    number → offer cards → "Choose pre-book" → pay screen → "Pay ৳13.90 & book" (no sign-in;
+      a payment code only if the server asks) → waiting → serial (no SMS: "take a screenshot")
+  Progress is saved on the phone (bookingProgress.ts) and the waiting is done by useBookingStatus.ts.
 */
-import { useCallback, useEffect, useState } from "react";
-import { words } from "@/data/words";
+import { useCallback, useState } from "react";
 import {
   BookingProblem,
-  checkPaymentCode,
-  checkSignInCode,
+  bookAsMember,
+  checkPlusCode,
+  checkPrebookCode,
   failedBookingProblem,
-  getBookingStatus,
-  sendSignInCode,
-  startPayment,
+  getOffers,
+  sendPlusCode,
+  startPrebook,
+  type Offer,
+  type OfferId,
+  type OffersAnswer,
   type ProblemCode,
 } from "@/lib/bookingApi";
+import { firstProgress, saveProgress, type NextProgress, type Progress } from "@/lib/bookingProgress";
+import { memberTexts, plusCodeTexts, prebookPayTexts, toShownText } from "@/lib/offerTexts";
 import { maskPhoneNumber, tidyPhoneNumber } from "@/lib/phoneNumber";
 import { forgetPass, getSavedPass, getSavedPhone, savePass } from "@/lib/signInPass";
+import { useBookingStatus } from "@/lib/useBookingStatus";
 
-export type BookingStep = "phone" | "signInCode" | "confirm" | "payCode" | "waiting" | "done";
-
-type Progress = {
-  step: BookingStep;
-  signInId?: string;
-  phone?: string; // the number a sign-in code was sent to (saved with the pass once the code is right)
-  maskedPhone?: string; // e.g. "019•••••678"
-  bookingId?: string;
-  amount?: number; // the booking fee the server charged, in Taka
-  serialNumber?: number;
-  savedAt: number; // when this step started (for throwing away old progress)
-};
-
-type NextProgress = Omit<Progress, "savedAt">;
-
-// Codes are valid for 5 minutes, so older unfinished progress is thrown away; a finished booking is kept for an hour
-const UNFINISHED_LIFETIME_MS = 5 * 60_000;
-const FINISHED_LIFETIME_MS = 60 * 60_000;
-// While waiting for Banglalink: ask every 2 seconds, then every 10 seconds after the first minute
-const ASK_OFTEN_MS = 2_000;
-const ASK_LESS_MS = 10_000;
-const STILL_WAITING_AFTER_MS = 60_000;
-
-// The name the progress is saved under, one per doctor and day
-function storageName(doctorId: string, date: string) {
-  return `fastserial-booking:${doctorId}:${date}`;
+// Banglalink numbers start with 019 or 014 (the booking server checks this too)
+function isBanglalink(phone: string): boolean {
+  return phone.startsWith("019") || phone.startsWith("014");
 }
 
-// Reads the saved progress for this doctor and day, if it's recent enough
-function loadProgress(doctorId: string, date: string): Progress | null {
-  try {
-    const saved = JSON.parse(window.sessionStorage.getItem(storageName(doctorId, date)) ?? "null") as Progress | null;
-    if (!saved) return null;
-    const lifetime = saved.step === "done" ? FINISHED_LIFETIME_MS : UNFINISHED_LIFETIME_MS;
-    return Date.now() - saved.savedAt < lifetime ? saved : null;
-  } catch {
-    return null;
-  }
-}
-
-// Saves the progress for this doctor and day
-function saveProgress(doctorId: string, date: string, progress: Progress) {
-  try {
-    window.sessionStorage.setItem(storageName(doctorId, date), JSON.stringify(progress));
-  } catch {
-    // storage switched off: a reload would simply start again
-  }
-}
-
-// Forgets the progress for this doctor and day (after "Done", or when the patient leaves)
-export function clearBookingProgress(doctorId: string, date: string) {
-  try {
-    window.sessionStorage.removeItem(storageName(doctorId, date));
-  } catch {
-    // nothing to forget
-  }
-}
-
-// The exact words on the number screen (title + grey line), sent with the sign-in code request:
-// the server saves them as the patient's agreement record
-function phoneScreenText(): string {
-  return `${words.booking.phoneTitle}. ${words.booking.phoneHint}`;
-}
-
-// Where to start: carry on from saved progress, otherwise the number screen (the user's choice: ask every time)
-function firstProgress(doctorId: string, date: string): Progress {
-  return loadProgress(doctorId, date) ?? { step: "phone", savedAt: Date.now() };
+// Finds one offer in the server's answer
+function findOffer(offers: OffersAnswer | undefined, id: OfferId): Offer | undefined {
+  return offers?.offers.find((offer) => offer.id === id);
 }
 
 // The booking flow for one doctor on one day (only use it on the phone, not on the server)
@@ -110,13 +59,16 @@ export function useBooking(doctorId: string, date: string) {
     [doctorId, date],
   );
 
+  // What every later step keeps: the number and the offers shown
+  const kept = { phone: progress.phone, maskedPhone: progress.maskedPhone, offers: progress.offers };
+
   // Sends the patient back to the phone screen when their saved sign-in is no longer valid
-  const signInAgain = useCallback(() => {
+  function signInAgain() {
     forgetPass();
     setSavedPhone(null);
     goTo({ step: "phone" });
     setProblem("signed_out");
-  }, [goTo]);
+  }
 
   // Runs one request to the server: shows "Please wait…" meanwhile, and turns problems into messages
   async function run(task: () => Promise<void>) {
@@ -134,129 +86,209 @@ export function useBooking(doctorId: string, date: string) {
     }
   }
 
-  // Gives the saved sign-in pass, or stops with "signed out" if there isn't one
-  function requirePass(): string {
-    const pass = getSavedPass();
-    if (!pass) throw new BookingProblem("signed_out");
-    return pass;
+  // Asks the server for this patient's offers. A Plus member (known from the pass) goes to the member
+  // screen; everyone else sees the offer cards. A pass the server no longer accepts is forgotten.
+  async function showOffers(phone: string, pass: string | null) {
+    let offers: OffersAnswer;
+    try {
+      offers = await getOffers(doctorId, date, pass);
+    } catch (error) {
+      if (!(pass && error instanceof BookingProblem && error.code === "signed_out")) throw error;
+      forgetPass();
+      setSavedPhone(null);
+      offers = await getOffers(doctorId, date, null);
+    }
+    const isMember = Boolean(offers.member && findOffer(offers, "member"));
+    goTo({ step: isMember ? "member" : "offers", phone, maskedPhone: maskPhoneNumber(phone), offers });
   }
 
-  // Phone screen: checks the number; the number this phone already signed in with goes straight
-  // to the confirm screen (no new SMS), any other number gets a sign-in code
-  function sendCode(typed: string) {
+  // Number screen, "Continue": checks the typed number (no code is sent here), then shows the offers.
+  // The number this phone signed in with sends its saved pass; any other number sends none.
+  function continueWithNumber(typed: string) {
     const phone = tidyPhoneNumber(typed);
     if (!phone) {
       setProblem("bad_number");
       return;
     }
-    if (phone === savedPhone && getSavedPass()) {
-      goTo({ step: "confirm" });
+    if (!isBanglalink(phone)) {
+      setProblem("not_banglalink");
       return;
     }
-    run(async () => {
-      const { signInId } = await sendSignInCode(phone, phoneScreenText());
-      goTo({ step: "signInCode", signInId, phone, maskedPhone: maskPhoneNumber(phone) });
-    });
+    run(() => showOffers(phone, phone === savedPhone ? getSavedPass() : null));
   }
 
-  // Phone screen: "Continue with 01912345678" — books with the saved sign-in, no new code
+  // Number screen, "Continue with 01912345678": the number this phone signed in with last time
   function continueWithSaved() {
-    if (savedPhone && getSavedPass()) goTo({ step: "confirm" });
+    if (savedPhone) run(() => showOffers(savedPhone, getSavedPass()));
     else signInAgain();
   }
 
-  // Sign-in code screen: checks the code, remembers the pass and its number, then shows the confirm screen
-  function checkSignIn(code: string) {
+  // Offer cards. "Choose pre-book · ৳14": the pay screen (nothing is sent yet).
+  // "Choose Plus · ৳97": texts the sign-in code and holds the spot for 5 minutes (no money moves);
+  // the code screen's exact words go with it as the agreement record.
+  function chooseOffer(offerId: "plus" | "prebook") {
+    const offer = findOffer(progress.offers, offerId);
+    const phone = progress.phone;
+    if (!offer || !phone) return;
+    if (offerId === "prebook") return goTo({ ...kept, step: "prebookPay", chosen: "prebook" });
     run(async () => {
-      const { pass } = await checkSignInCode(progress.signInId ?? "", code);
-      savePass(pass, progress.phone);
+      const { signInId } = await sendPlusCode(phone, doctorId, date, toShownText(plusCodeTexts(offer)));
+      goTo({ ...kept, step: "plusCode", chosen: "plus", signInId });
+    });
+  }
+
+  // Plus code screen: typing the code starts Plus and books the serial (then we wait for Banglalink),
+  // or the server says this number already has Plus (then the member screen)
+  function checkPlus(code: string) {
+    run(async () => {
+      const answer = await checkPlusCode(progress.signInId ?? "", code);
+      savePass(answer.pass, progress.phone);
       setSavedPhone(progress.phone ?? null);
-      goTo({ step: "confirm" });
-    });
-  }
-
-  // Confirm screen: starts the ৳2 payment. Real Applink takes the money at this tap, so the patient goes
-  // straight to "Confirming your payment…"; the payment code screen only shows if the server asks for a code
-  function pay() {
-    run(async () => {
-      const { bookingId, amount, needsCode } = await startPayment(requirePass(), doctorId, date);
-      goTo({ step: needsCode === false ? "waiting" : "payCode", bookingId, amount });
-    });
-  }
-
-  // Payment code screen (only when the server asked for a code): checks the code; the serial is either ready or we wait for Banglalink
-  function checkPayment(code: string) {
-    run(async () => {
-      const answer = await checkPaymentCode(requirePass(), progress.bookingId ?? "", code);
-      const { bookingId, amount } = progress;
-      if (answer.status === "confirmed") goTo({ step: "done", bookingId, amount, serialNumber: answer.serialNumber });
-      else goTo({ step: "waiting", bookingId, amount });
-    });
-  }
-
-  // After an expired code: back to the phone screen (sign-in) or the confirm screen (payment)
-  function startAgain() {
-    goTo({ step: progress.step === "signInCode" ? "phone" : "confirm" });
-  }
-
-  // While waiting: keeps asking the server until Banglalink confirms (or the payment fails)
-  const { step, bookingId, amount } = progress;
-  useEffect(() => {
-    if (step !== "waiting" || !bookingId) return;
-    const startedAt = Date.now();
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout>;
-
-    // Asks once, then plans the next ask
-    async function askAgain() {
-      try {
-        const pass = getSavedPass();
-        if (!pass) throw new BookingProblem("signed_out");
-        const answer = await getBookingStatus(pass, bookingId!);
-        if (stopped) return;
-        if (answer.status === "confirmed") {
-          goTo({ step: "done", bookingId, amount, serialNumber: answer.serialNumber });
-          return;
-        }
-        if (answer.status === "failed") {
-          goTo({ step: "confirm" });
-          setProblem(failedBookingProblem(answer.error));
-          return;
-        }
-      } catch (error) {
-        if (stopped) return;
-        if (error instanceof BookingProblem && error.code === "signed_out") {
-          signInAgain();
-          return;
-        }
-        // any other hiccup (e.g. a moment without internet): simply ask again later
+      if (answer.alreadyMember) {
+        await showOffers(progress.phone ?? "", answer.pass);
+        return;
       }
-      const waited = Date.now() - startedAt;
-      if (waited >= STILL_WAITING_AFTER_MS) setStillWaiting(true);
-      timer = setTimeout(askAgain, waited >= STILL_WAITING_AFTER_MS ? ASK_LESS_MS : ASK_OFTEN_MS);
-    }
+      goTo({ ...kept, step: "waiting", chosen: "plus", bookingId: answer.bookingId });
+    });
+  }
 
-    timer = setTimeout(askAgain, ASK_OFTEN_MS);
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-    };
-  }, [step, bookingId, amount, goTo, signInAgain]);
+  // Member screen, "Book for ৳13.90": real Applink takes the money at this tap. If Plus has ended in the
+  // meantime ("not_member"), the offer cards come back with a message.
+  function bookMember() {
+    const offer = findOffer(progress.offers, "member");
+    const plusUntil = progress.offers?.member?.plusUntil ?? "";
+    const pass = getSavedPass();
+    if (!offer) return;
+    if (!pass) return signInAgain();
+    run(async () => {
+      try {
+        const { bookingId } = await bookAsMember(pass, doctorId, date, toShownText(memberTexts(offer, plusUntil)));
+        goTo({ ...kept, step: "waiting", chosen: "member", bookingId });
+      } catch (error) {
+        if (!(error instanceof BookingProblem && error.code === "not_member")) throw error;
+        await showOffers(progress.phone ?? "", pass);
+        setProblem("not_member");
+      }
+    });
+  }
+
+  // Pre-book only pay screen, "Pay ৳13.90 & book": real Applink takes the money at this tap (no sign-in).
+  // The practice server asks for a payment code first. If pre-book only was switched off meanwhile
+  // ("offer_off"), the offer cards come back without it, with a message.
+  function payPrebook() {
+    const offer = findOffer(progress.offers, "prebook");
+    const phone = progress.phone;
+    if (!offer || !phone) return;
+    run(async () => {
+      try {
+        const shown = toShownText(prebookPayTexts(offer, progress.maskedPhone ?? ""));
+        const { bookingId, bookingPass, needsCode } = await startPrebook(phone, doctorId, date, shown);
+        goTo({ ...kept, step: needsCode ? "prebookCode" : "waiting", chosen: "prebook", bookingId, bookingPass });
+      } catch (error) {
+        if (!(error instanceof BookingProblem && error.code === "offer_off")) throw error;
+        await showOffers(phone, phone === savedPhone ? getSavedPass() : null);
+        setProblem("offer_off");
+      }
+    });
+  }
+
+  // Payment code screen (only when the server asked for a code): the right code takes the money.
+  // A payment that didn't go through sends the patient back to the pay screen with the reason.
+  function checkPrebook(code: string) {
+    const { bookingId, bookingPass } = progress;
+    run(async () => {
+      try {
+        const answer = await checkPrebookCode(bookingPass ?? "", bookingId ?? "", code);
+        const next = { ...kept, chosen: "prebook" as const, bookingId, bookingPass };
+        if (answer.status === "confirmed") goTo({ ...next, step: "done", serialNumber: answer.serialNumber, sms: false });
+        else goTo({ ...next, step: "waiting" });
+      } catch (error) {
+        const failed = error instanceof BookingProblem && (error.code === "not_enough_balance" || error.code === "payment_failed");
+        if (!failed) throw error;
+        goTo({ ...kept, step: "prebookPay", chosen: "prebook" });
+        setProblem(error.code);
+      }
+    });
+  }
+
+  // After an expired code: Plus → back to the offer cards (choosing Plus again sends a new code);
+  // pre-book only's payment code → back to its pay screen
+  function startAgain() {
+    if (progress.step === "prebookCode") goTo({ ...kept, step: "prebookPay", chosen: "prebook" });
+    else goTo({ ...kept, step: "offers" });
+  }
+
+  // "Back" inside the booking (the user's choice 16A): Plus code → offer cards → number screen;
+  // pre-book only's payment code → its pay screen → offer cards; member screen → number screen. Gives false when there's no earlier screen (then the page is left).
+  function stepBack(): boolean {
+    if (progress.step === "plusCode" || progress.step === "prebookPay") {
+      goTo({ ...kept, step: "offers" });
+      return true;
+    }
+    if (progress.step === "prebookCode") {
+      goTo({ ...kept, step: "prebookPay", chosen: "prebook" });
+      return true;
+    }
+    if (progress.step === "offers" || progress.step === "member") {
+      goTo({ step: "phone" });
+      return true;
+    }
+    return false;
+  }
+
+  // While waiting: keep asking the server; the serial, or back to where the patient chose, with the reason
+  const chosenOffer = findOffer(progress.offers, progress.chosen ?? "plus");
+  const statusPass = progress.chosen === "prebook" ? (progress.bookingPass ?? null) : getSavedPass();
+  useBookingStatus(progress.step === "waiting" ? (progress.bookingId ?? null) : null, statusPass, {
+    onConfirmed: (answer) =>
+      goTo({
+        ...kept,
+        step: "done",
+        chosen: progress.chosen,
+        bookingId: progress.bookingId,
+        serialNumber: answer.serialNumber,
+        payAtChamber: answer.payAtChamber ?? chosenOffer?.payAtChamber,
+        sms: answer.sms ?? chosenOffer?.sms ?? true,
+      }),
+    onFailed: (error) => {
+      const back = progress.chosen === "member" ? "member" : progress.chosen === "prebook" ? "prebookPay" : "offers";
+      goTo({ ...kept, step: back, chosen: progress.chosen });
+      setProblem(failedBookingProblem(error));
+    },
+    // Pre-book only has no sign-in: a refused booking pass is shown as a problem, not "sign in again"
+    onSignedOut: () => {
+      if (progress.chosen !== "prebook") return signInAgain();
+      goTo({ ...kept, step: "prebookPay", chosen: "prebook" });
+      setProblem("unknown");
+    },
+    onStillWaiting: () => setStillWaiting(true),
+  });
 
   return {
     step: progress.step,
     maskedPhone: progress.maskedPhone ?? "",
     savedPhone,
-    amount: progress.amount,
-    serialNumber: progress.serialNumber,
     busy,
     problem,
     stillWaiting,
-    sendCode,
+    offers: progress.offers?.offers ?? [],
+    plusOffer: findOffer(progress.offers, "plus"),
+    memberOffer: findOffer(progress.offers, "member"),
+    prebookOffer: findOffer(progress.offers, "prebook"),
+    plusUntil: progress.offers?.member?.plusUntil ?? "",
+    chosen: progress.chosen,
+    chosenOffer,
+    serialNumber: progress.serialNumber,
+    payAtChamber: progress.payAtChamber,
+    sms: progress.sms ?? true,
+    continueWithNumber,
     continueWithSaved,
-    checkSignIn,
-    pay,
-    checkPayment,
+    chooseOffer,
+    checkPlus,
+    bookMember,
+    payPrebook,
+    checkPrebook,
     startAgain,
+    stepBack,
   };
 }

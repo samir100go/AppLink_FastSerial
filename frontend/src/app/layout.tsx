@@ -29,7 +29,8 @@ export const viewport: Viewport = {
   initialScale: 1,
 };
 
-// The frame around every page: fonts, and a phone-width column in the middle
+// The frame around every page: fonts, and a phone-width column in the middle.
+// While the doctor list is showing (it marks the page "wide-page"), tablets and computers use the whole width.
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
@@ -37,7 +38,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${geistSans.variable} ${notoBengali.variable} h-full antialiased`}
     >
       <body className="min-h-full font-sans">
-        <div className="mx-auto min-h-dvh w-full max-w-md bg-page">{children}</div>
+        <div className="mx-auto min-h-dvh w-full max-w-md bg-page md:[.wide-page_&]:max-w-none md:[.wide-page_&]:bg-transparent">{children}</div>
       </body>
     </html>
   );

@@ -14,6 +14,8 @@ import type {
   SignInCodeAnswer,
   SmsAnswer,
   SubscriberCountAnswer,
+  SubscriptionChangeAnswer,
+  SubscriptionStatusAnswer,
 } from "./types.js";
 
 // A request to Applink never waits longer than this.
@@ -37,6 +39,10 @@ export const PRACTICE_CODES: Record<string, string> = {
 // In practice mode, a patient signed in with this number "has no balance": their payment result says
 // E1378 "Insufficient balance", the way the real Applink answered on 28 Nov. Never used with the real Applink.
 export const PRACTICE_NO_BALANCE_NUMBER = "01922222222";
+
+// In practice mode, a FastSerial Plus sign-up with this number never gets Applink's "subscription started"
+// notice, and the status lookup says UNREGISTERED, so the booking fails with subscription_failed.
+export const PRACTICE_NO_SUBSCRIPTION_NUMBER = "01933333333";
 
 // In practice mode, asking for a sign-in code for this number fails the way the real Applink
 // did on 27 Nov (E1603, "temporary system error"), to test the "Applink isn't answering" screen.
@@ -71,6 +77,18 @@ export function toApplinkAddress(numberOrId: string): string {
   if (digits.startsWith("00")) digits = digits.slice(2);
   if (digits.startsWith("0")) digits = `880${digits.slice(1)}`;
   return `tel:${digits}`;
+}
+
+// The practice Applink gives every sign-in the same sample ID (tel:8801416177301), which would mix up practice
+// tests of different numbers. So in practice mode each number gets its own made-up ID, "tel:practice-8801...".
+export function practiceIdFor(phone: string): string {
+  return `tel:practice-${toApplinkAddress(phone).slice(4)}`;
+}
+
+// True for an ID that only exists in practice mode (made-up, or the practice Applink's sample ID).
+export function isPracticeId(id: string): boolean {
+  const bare = withoutTel(id);
+  return bare.startsWith("practice-") || bare === "8801416177301";
 }
 
 // Removes the "tel:" in front of an Applink ID. Applink's sign-up notices send the hidden ID without it,
@@ -120,7 +138,16 @@ async function send<T extends ApplinkAnswer>(
   body: Record<string, unknown>,
   options: { alsoFine?: string[]; practiceTrigger?: string } = {},
 ): Promise<T> {
-  const url = config.applinkBaseUrl + practicePrefix(options.practiceTrigger) + path;
+  const answer = await post<T>(what, path, body, options.practiceTrigger);
+  const statusCode = String(answer?.statusCode ?? "");
+  if (statusCode === "S1000" || options.alsoFine?.includes(statusCode)) return answer;
+  throw new ApplinkError(statusCode || "UNKNOWN", String(answer?.statusDetail ?? ""), what);
+}
+
+// Sends one request to Applink with our app ID and key added, and gives back Applink's answer as it is,
+// whatever its statusCode (send() decides success; findHiddenId needs the answer of a refused request).
+async function post<T extends ApplinkAnswer>(what: string, path: string, body: Record<string, unknown>, practiceTrigger?: string): Promise<T> {
+  const url = config.applinkBaseUrl + practicePrefix(practiceTrigger) + path;
   const response = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json;charset=utf-8" },
@@ -134,9 +161,7 @@ async function send<T extends ApplinkAnswer>(
   } catch {
     throw new Error(`Applink ${what}: the answer wasn't JSON (HTTP ${response.status})`);
   }
-  const statusCode = String(answer?.statusCode ?? "");
-  if (statusCode === "S1000" || options.alsoFine?.includes(statusCode)) return answer;
-  throw new ApplinkError(statusCode || "UNKNOWN", String(answer?.statusDetail ?? ""), what);
+  return answer;
 }
 
 // Asks Applink how many people are subscribed. Sends no SMS and costs nothing,
@@ -231,4 +256,41 @@ export async function sendSms(subscriberId: string, message: string): Promise<vo
   if (forPatient?.statusCode && forPatient.statusCode !== "S1000") {
     throw new ApplinkError(forPatient.statusCode, String(forPatient.statusDetail ?? ""), "send SMS");
   }
+}
+
+// Asks Applink whether a subscriber's subscription is on: gives REGISTERED, UNREGISTERED, INITIAL,
+// PENDING CONFIRMATION ... (free, sends nothing). The real answer's list is called subscriberInfo
+// (the docs say destinationResponses), so both are read.
+export async function getSubscriptionStatus(subscriberId: string): Promise<string> {
+  const answer = await send<SubscriptionStatusAnswer>("subscription status", "/subscription/getSubscriberChargingInfo", {
+    subscriberIds: [toSubscriberAddress(subscriberId)],
+  });
+  const entry = (answer.subscriberInfo ?? answer.destinationResponses ?? [])[0];
+  return String(entry?.subscriptionStatus ?? "").toUpperCase().replace(/\.$/, "");
+}
+
+// Stops a subscription (FastSerial Plus ends): Applink stops charging it and texts the patient that they
+// left. Needs the LATEST hidden ID (it changes on every re-join). Worked live on 30 Nov.
+export async function unsubscribe(subscriberId: string): Promise<void> {
+  await send<SubscriptionChangeAnswer>("stop subscription", "/subscription/send", {
+    subscriberId: toSubscriberAddress(subscriberId),
+    action: "0",
+  });
+}
+
+// Finds the hidden ID Applink uses for a typed number that may never have signed up (for pre-book only,
+// the user's choice Q1 A, 8 Dec). With number masking on, Applink refuses an SMS to a plain number but
+// shows the number's hidden ID in its refusal, and nothing reaches the person (found 28 Nov; the ID matched
+// the latest sign-up on 30 Nov). A workaround, not a documented Applink feature. Gives null if it can't.
+export async function findHiddenId(phone: string): Promise<string | null> {
+  const plain = toApplinkAddress(phone);
+  const answer = await post<SmsAnswer>("find hidden ID", "/sms/send", {
+    version: "1.0",
+    message: "FastSerial: we are booking your serial.",
+    destinationAddresses: [plain],
+    deliveryStatusRequest: "0",
+  });
+  const address = answer.destinationResponses?.[0]?.address;
+  if (!address || withoutTel(address) === withoutTel(plain)) return null;
+  return toSubscriberAddress(address);
 }

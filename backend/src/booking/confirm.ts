@@ -1,6 +1,8 @@
 // Step 6: when Applink's payment result arrives ("the money arrived"), give the booking its serial number
 // and text the patient a confirmation from 21213. Called by the payment-results receiver
-// (applink/callbacks.ts), and in practice mode by payment.ts, which pretends to be Applink.
+// (applink/callbacks.ts), in practice mode by charge.ts (which pretends to be Applink), and for FastSerial Plus
+// by memberships.ts when Applink confirms the subscription. Pre-book only bookings get no SMS (the patient
+// isn't subscribed, so Applink can't text them; the serial is shown on screen).
 // Safe to run twice for the same payment: the second time nothing happens (no second SMS).
 import { sendSms } from "../applink/client.js";
 import type { PaymentResultMessage } from "../applink/types.js";
@@ -34,9 +36,10 @@ function taka(amount: number): string {
   return `Tk ${Math.round(amount).toLocaleString("en-US")}`;
 }
 
-// Writes the confirmation SMS, e.g. "FastSerial: Serial #16 with Dr. Nusrat Jahan, Sat 28 Nov, 5-9 PM,
-// House 42, Road 11, Banani, Dhaka 1213. Paid Tk 2. Pay the remaining Tk 998 at the chamber."
-// The ৳2 counts towards the doctor's fee (the user's decision, 27 Nov).
+// Writes the confirmation SMS, e.g. for Plus or a member booking: "FastSerial: Serial #16 with Dr. Nusrat Jahan,
+// Sat 28 Nov, 5-9 PM, House 42, Road 11, Banani, Dhaka 1213. Pay the remaining Tk 1,303 at the chamber."
+// For the old ৳2 booking (no payAtChamber saved) it adds "Paid Tk 2." and the ৳2 counts towards the fee
+// (the user's decision, 27 Nov).
 export function confirmationSms(input: {
   serialNumber: number;
   doctorName: string;
@@ -46,12 +49,14 @@ export function confirmationSms(input: {
   address: string;
   fee: number;
   paid: number;
+  payAtChamber?: number | null;
 }): string {
-  const rest = input.fee - input.paid;
+  const rest = input.payAtChamber ?? input.fee - input.paid;
   const payAtChamber = rest > 0 ? `Pay the remaining ${taka(rest)} at the chamber.` : "Nothing more to pay at the chamber.";
+  const paid = input.payAtChamber == null ? ` Paid ${taka(input.paid)}.` : "";
   return (
     `FastSerial: Serial #${input.serialNumber} with ${input.doctorName}, ${dayLabel(input.day)}, ` +
-    `${hoursLabel(input.chamberStart, input.chamberEnd)}, ${input.address}. Paid ${taka(input.paid)}. ${payAtChamber}`
+    `${hoursLabel(input.chamberStart, input.chamberEnd)}, ${input.address}.${paid} ${payAtChamber}`
   );
 }
 
@@ -60,12 +65,16 @@ export function confirmationSms(input: {
 async function sendConfirmationSms(bookingId: string, serialNumber: number): Promise<void> {
   const { data, error } = await db
     .from("bookings")
-    .select("day, amount, doctors (name, chamber_start, chamber_end, address, fee), patients (subscriber_id)")
+    .select("day, amount, offer, pay_at_chamber, doctors (name, chamber_start, chamber_end, address, fee), patients (subscriber_id)")
     .eq("id", bookingId)
     .single();
   failIfError(error, "find booking for SMS");
   const doctor = data!.doctors as unknown as { name: string; chamber_start: number; chamber_end: number; address: string; fee: number };
-  const patient = data!.patients as unknown as { subscriber_id: string };
+  const patient = data!.patients as unknown as { subscriber_id: string } | null;
+  if (data!.offer === "prebook" || !patient) {
+    note(`Serial #${serialNumber} is pre-book only: no SMS (shown on screen)`);
+    return;
+  }
   const text = confirmationSms({
     serialNumber,
     doctorName: doctor.name,
@@ -75,6 +84,7 @@ async function sendConfirmationSms(bookingId: string, serialNumber: number): Pro
     address: doctor.address,
     fee: doctor.fee,
     paid: Number(data!.amount),
+    payAtChamber: data!.pay_at_chamber == null ? null : Number(data!.pay_at_chamber),
   });
   try {
     await sendSms(patient.subscriber_id, text);
@@ -94,6 +104,19 @@ async function markFailed(paymentId: string, failure: string): Promise<void> {
   failIfError(error, "mark booking failed");
 }
 
+// Gives a paid (or, for Plus, subscribed) booking its serial number and texts the patient. Gives false when
+// no booking has this payment ID. Safe to call twice: the second time nothing happens (no second SMS).
+export async function confirmBooking(paymentId: string, paid: number | null): Promise<boolean> {
+  const { data, error } = await db.rpc("confirm_booking", { p_payment_id: paymentId, p_paid: paid });
+  failIfError(error, "confirm booking");
+  const row = (data as { booking_id: string; serial_number: number; newly_confirmed: boolean }[] | null)?.[0];
+  if (!row) return false;
+  if (!row.newly_confirmed) return true; // Applink sent the same result twice; already handled.
+  note(`Booking confirmed: serial #${row.serial_number}`);
+  await sendConfirmationSms(row.booking_id, row.serial_number);
+  return true;
+}
+
 // Handles one payment result from Applink: S... = paid → serial number + SMS; E... = failed → spot freed;
 // anything else (P = partly paid) is only logged, for a person to look at.
 export async function settlePayment(message: PaymentResultMessage): Promise<void> {
@@ -108,19 +131,8 @@ export async function settlePayment(message: PaymentResultMessage): Promise<void
   if (code.startsWith("S") && !(balanceDue > 0)) {
     // The real Applink spells it totalAmount (small t); its docs say TotalAmount.
     const paid = Number(message.paidAmount ?? message.totalAmount ?? message.TotalAmount);
-    const { data, error } = await db.rpc("confirm_booking", {
-      p_payment_id: paymentId,
-      p_paid: Number.isFinite(paid) ? paid : null,
-    });
-    failIfError(error, "confirm booking");
-    const row = (data as { booking_id: string; serial_number: number; newly_confirmed: boolean }[] | null)?.[0];
-    if (!row) {
-      note("Payment result for a payment we don't know: ignored");
-      return;
-    }
-    if (!row.newly_confirmed) return; // Applink sent the same result twice; already handled.
-    note(`Booking confirmed: serial #${row.serial_number}`);
-    await sendConfirmationSms(row.booking_id, row.serial_number);
+    const found = await confirmBooking(paymentId, Number.isFinite(paid) ? paid : null);
+    if (!found) note("Payment result for a payment we don't know: ignored");
     return;
   }
 

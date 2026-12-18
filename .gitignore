@@ -50,3 +50,7 @@ logs/
 
 # Test reports
 coverage/
+
+# Pictures and drafts for the slides (not part of the app)
+/assets/
+/slide_pictures/

@@ -9,7 +9,7 @@
 import Link from "next/link";
 import { BottomSheet } from "@/components/BottomSheet";
 import { DayBoxes } from "@/components/DayBoxes";
-import { DoctorSummary } from "@/components/DoctorSummary";
+import { DoctorDetails } from "@/components/DoctorDetails";
 import { MatchingReviews } from "@/components/MatchingReviews";
 import type { CareId, Doctor } from "@/data/doctorTypes";
 import { words } from "@/data/words";
@@ -51,11 +51,7 @@ export function DoctorPopup({ open, onClose, doctor, days, selectedOffset, onPic
     <BottomSheet name="doctor" label={words.popup.label} open={open} onClose={onClose} tall footer={footer}>
       {doctor && (
         <div className="flex flex-col gap-5 pb-6">
-          <div className="flex flex-col gap-3 px-4">
-            <DoctorSummary doctor={doctor} large />
-            <div className="text-[13.5px] leading-snug text-body">{doctor.address}</div>
-            <div className="text-[13px] text-muted">{doctor.notes}</div>
-          </div>
+          <DoctorDetails doctor={doctor} />
 
           <div className="flex flex-col gap-2.5">
             <div className="px-4 text-[14px] font-semibold">{words.popup.pickDay}</div>

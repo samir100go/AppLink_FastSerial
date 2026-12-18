@@ -105,3 +105,15 @@ export function formatChamberHours(chamber: Doctor["chamber"]): string {
 export function formatFee(fee: number): string {
   return `${words.currency}${fee.toLocaleString("en-US")}`;
 }
+
+// Turns an exact amount into "৳97.30" (always two decimals: what Applink really takes)
+export function formatExactFee(amount: number): string {
+  return `${words.currency}${amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+// Turns a date-and-time from the server (e.g. "2027-01-02T10:00:00Z") into "2 Jan", in Bangladesh time
+export function formatDayMonth(isoDateTime: string): string {
+  const date = new Date(isoDateTime);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Dhaka" });
+}

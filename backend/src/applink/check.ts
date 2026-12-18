@@ -9,10 +9,13 @@ import {
   chargeBalance,
   checkPaymentCode,
   checkSignInCode,
+  findHiddenId,
   getSubscriberCount,
+  getSubscriptionStatus,
   newPaymentId,
   sendSignInCode,
   sendSms,
+  unsubscribe,
 } from "./client.js";
 
 // Prints one finished check with a green tick.
@@ -55,6 +58,12 @@ async function main(): Promise<void> {
   }
   await sendSms(subscriberId, "FastSerial: practice message");
   passed("SMS sent (pretend)");
+  await getSubscriptionStatus(subscriberId);
+  passed("Subscription status asked (pretend)");
+  await unsubscribe(subscriberId);
+  passed("Subscription stopped (pretend)");
+  await findHiddenId("01912345678");
+  passed("Hidden ID lookup sent (pretend)");
 
   const ours = (await practiceReport()).slice(seenBefore);
   const bad = ours.filter((entry) => entry.verdict !== "OK");

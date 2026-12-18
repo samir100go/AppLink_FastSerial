@@ -2,13 +2,14 @@
 
 /*
   Booking step 1 (every booking): the patient's Banglalink number.
-  First time on this phone: a number box and "Send code" (we text a sign-in code).
-  After that: "Continue with 01912345678" (the number this phone signed in with; no new code)
-  or "Use a different number", which opens the number box (a new number gets a sign-in code).
+  First time on this phone: a number box and "Continue". After that: "Continue with 01912345678"
+  (the number this phone signed in with) or "Use a different number", which opens the number box.
+  No code is sent from here any more and there's no grey line under the title (two-offer booking,
+  9 Dec): the offer cards come next, and a sign-in code is only sent if the patient picks Plus.
 */
 import { useState } from "react";
 import { BookingMessage } from "@/components/booking/BookingMessage";
-import { primaryButton, stepHint, stepTitle, textBox } from "@/components/booking/bookingStyles";
+import { primaryButton, stepTitle, textBox } from "@/components/booking/bookingStyles";
 import { words } from "@/data/words";
 import type { ProblemCode } from "@/lib/bookingApi";
 
@@ -16,15 +17,16 @@ type PhoneStepProps = {
   busy: boolean;
   problem: ProblemCode | null;
   savedPhone: string | null; // the number this phone signed in with last time, or null
-  onSend: (typedNumber: string) => void;
+  onContinue: (typedNumber: string) => void;
   onContinueSaved: () => void;
+  onPickAnotherDay: () => void; // for a day that filled up or closed
 };
 
 // The small text-style button under the main button ("Use a different number" / "Use … instead")
 const linkButton = "self-center px-2 py-2 text-[15px] font-medium text-brand underline underline-offset-4";
 
-// Shows "Continue with …" for the saved number, or the number box and "Send code"
-export function PhoneStep({ busy, problem, savedPhone, onSend, onContinueSaved }: PhoneStepProps) {
+// Shows "Continue with …" for the saved number, or the number box and "Continue"
+export function PhoneStep({ busy, problem, savedPhone, onContinue, onContinueSaved, onPickAnotherDay }: PhoneStepProps) {
   const [typed, setTyped] = useState("");
   const [typingNew, setTypingNew] = useState(false); // true after "Use a different number"
   const showSaved = savedPhone !== null && !typingNew;
@@ -34,14 +36,11 @@ export function PhoneStep({ busy, problem, savedPhone, onSend, onContinueSaved }
       onSubmit={(event) => {
         event.preventDefault();
         if (showSaved) onContinueSaved();
-        else onSend(typed);
+        else onContinue(typed);
       }}
       className="flex flex-col gap-4"
     >
-      <div className="flex flex-col gap-1.5">
-        <h2 className={stepTitle}>{words.booking.phoneTitle}</h2>
-        <p className={stepHint}>{words.booking.phoneHint}</p>
-      </div>
+      <h2 className={stepTitle}>{words.booking.phoneTitle}</h2>
 
       {showSaved ? (
         <>
@@ -51,7 +50,7 @@ export function PhoneStep({ busy, problem, savedPhone, onSend, onContinueSaved }
               <path d="M5 12h14M13 6l6 6-6 6" />
             </svg>
           </button>
-          {problem && <BookingMessage problem={problem} />}
+          {problem && <BookingMessage problem={problem} onPickAnotherDay={onPickAnotherDay} />}
           <button type="button" onClick={() => setTypingNew(true)} className={linkButton}>
             {words.booking.useDifferentNumber}
           </button>
@@ -72,10 +71,10 @@ export function PhoneStep({ busy, problem, savedPhone, onSend, onContinueSaved }
             />
           </label>
 
-          {problem && <BookingMessage problem={problem} />}
+          {problem && <BookingMessage problem={problem} onPickAnotherDay={onPickAnotherDay} />}
 
           <button type="submit" disabled={busy || typed.trim() === ""} className={primaryButton}>
-            {busy ? words.booking.wait : words.booking.sendCode}
+            {busy ? words.booking.wait : words.booking.continue}
           </button>
           {savedPhone && (
             <button type="button" onClick={() => setTypingNew(false)} className={linkButton}>

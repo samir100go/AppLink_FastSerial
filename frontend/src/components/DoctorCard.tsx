@@ -3,6 +3,7 @@
 /*
   One doctor in the list: name block, the next 6 days, and a patient quote.
   Tapping the card opens the doctor pop-up; tapping a day opens it on that day.
+  Phones: full-width rows with a line between them. Tablets and computers: separate rounded cards.
 */
 import { DayBoxes } from "@/components/DayBoxes";
 import { DoctorSummary } from "@/components/DoctorSummary";
@@ -20,7 +21,7 @@ type DoctorCardProps = {
 // Shows one doctor's card in the list
 export function DoctorCard({ doctor, days, careId, onOpen }: DoctorCardProps) {
   return (
-    <article className="relative border-b border-line-soft bg-white px-4 py-5">
+    <article className="relative border-b border-line-soft bg-white px-4 py-5 md:overflow-hidden md:rounded-[20px] md:border md:border-edge md:shadow-card">
       {/* An invisible button covering the whole card, so tapping anywhere opens the pop-up */}
       <button
         type="button"

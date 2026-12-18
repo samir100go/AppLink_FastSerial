@@ -75,6 +75,7 @@ export function DoctorMap({ pins, selectedId, onPinTap, onEmptyTap }: DoctorMapP
   const mapRef = useRef<MapLibreMap | null>(null);
   const libRef = useRef<MapLibreModule | null>(null);
   const markersRef = useRef<Marker[]>([]);
+  const framedRef = useRef<string | null>(null); // which doctors the map was last framed around
   // Goes up by one each time a map is created (e.g. again after coming back from a reviews page),
   // so the pins are drawn on the new map
   const [mapVersion, setMapVersion] = useState(0);
@@ -83,8 +84,8 @@ export function DoctorMap({ pins, selectedId, onPinTap, onEmptyTap }: DoctorMapP
   const handlePinTap = useEffectEvent(onPinTap);
   const handleEmptyTap = useEffectEvent(onEmptyTap);
 
-  // Frames the map so every pin and the "you are here" dot are in view
-  const frameAllPins = useEffectEvent(() => {
+  // Frames the map so every pin and the "you are here" dot are in view (gliding there if `animate`)
+  const frameAllPins = useEffectEvent((animate: boolean) => {
     const map = mapRef.current;
     const lib = libRef.current;
     if (!map || !lib) return;
@@ -92,7 +93,8 @@ export function DoctorMap({ pins, selectedId, onPinTap, onEmptyTap }: DoctorMapP
     for (const pin of pins) {
       if (pin.doctor.position) bounds.extend([pin.doctor.position.lng, pin.doctor.position.lat]);
     }
-    map.fitBounds(bounds, { padding: FRAME_PADDING, animate: false, maxZoom: 15 });
+    map.fitBounds(bounds, { padding: FRAME_PADDING, animate, maxZoom: 15 });
+    framedRef.current = pins.map((pin) => pin.doctor.id).join(",");
   });
 
   // Creates the map once, when the map screen opens; removes it when it closes
@@ -120,7 +122,7 @@ export function DoctorMap({ pins, selectedId, onPinTap, onEmptyTap }: DoctorMapP
         mapRef.current = map;
         new lib.Marker({ element: buildYouAreHereElement() }).setLngLat([PATIENT_SPOT.lng, PATIENT_SPOT.lat]).addTo(map);
         map.on("click", () => handleEmptyTap());
-        frameAllPins();
+        frameAllPins(false);
         resizeWatcher = new ResizeObserver(() => map.resize());
         resizeWatcher.observe(containerRef.current);
         setMapVersion((version) => version + 1);
@@ -139,6 +141,14 @@ export function DoctorMap({ pins, selectedId, onPinTap, onEmptyTap }: DoctorMapP
       mapRef.current = null;
     };
   }, []);
+
+  // A different set of doctors on the same map (computers: FastSerial AI moved the list from heart to kidney
+  // doctors): glide to frame the new pins. Filter changes keep the same doctors, so the map doesn't move.
+  const doctorIds = pins.map((pin) => pin.doctor.id).join(",");
+  useEffect(() => {
+    if (mapVersion === 0 || framedRef.current === doctorIds) return;
+    frameAllPins(true);
+  }, [mapVersion, doctorIds]);
 
   // Draws the pins whenever a new map is created, or the filters or the selected pin change
   useEffect(() => {

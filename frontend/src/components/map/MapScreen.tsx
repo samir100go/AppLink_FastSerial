@@ -1,11 +1,11 @@
 "use client";
 
 /*
-  The full-screen map view, opened with the floating "Map" button on the doctor list.
+  The map of doctors. On phones: a full-screen view opened with the floating "Map" button on the
+  doctor list, with a "List" button to go back (the phone's back button also returns to the list).
+  On tablets and computers: a column next to the list, always there (MapPanel).
   Shows every doctor as a pin (red numbered = matches the filters, numbered by distance so
-  1 = the nearest; light peach = doesn't match),
-  a "List" button to go back, and a preview card when a pin is tapped.
-  The phone's back button also returns to the list.
+  1 = the nearest; light peach = doesn't match), and a preview card when a pin is tapped.
 */
 import { useMemo, useState } from "react";
 import { DoctorMap, type MapPin } from "@/components/map/DoctorMap";
@@ -24,7 +24,9 @@ type MapScreenProps = {
   onOpenDoctor: (doctorId: string) => void;
 };
 
-type MapContentProps = Omit<MapScreenProps, "open">;
+type MapContentProps = Omit<MapScreenProps, "open" | "onClose"> & {
+  onClose?: () => void; // phones only: the "List" button
+};
 
 // Gives every doctor a pin. Doctors the filters keep are numbered by distance, 1 = the nearest
 // (the distance on their card, from the "you are here" spot; equal distances keep their list order).
@@ -37,7 +39,7 @@ function buildPins(doctors: Doctor[], shownDoctors: Doctor[]): MapPin[] {
   });
 }
 
-// What's inside the map view (created fresh each time the map opens, so no old pin stays selected)
+// What's inside the map view (on phones created fresh each time the map opens, so no old pin stays selected)
 function MapContent({ onClose, doctors, shownDoctors, days, onOpenDoctor }: MapContentProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const pins = useMemo(() => buildPins(doctors, shownDoctors), [doctors, shownDoctors]);
@@ -49,16 +51,18 @@ function MapContent({ onClose, doctors, shownDoctors, days, onOpenDoctor }: MapC
       <DoctorMap pins={pins} selectedId={selectedId} onPinTap={setSelectedId} onEmptyTap={() => setSelectedId(null)} />
 
       <div className="pointer-events-none absolute top-3 left-3 z-10 flex flex-col items-start gap-2">
-        <button
-          type="button"
-          onClick={onClose}
-          className="pointer-events-auto flex min-h-10 items-center gap-1.5 rounded-full border border-line bg-white pr-4 pl-3 text-[14px] font-medium shadow-sm active:bg-quote"
-        >
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M15 5l-7 7 7 7" />
-          </svg>
-          {words.map.backToList}
-        </button>
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            className="pointer-events-auto flex min-h-10 items-center gap-1.5 rounded-full border border-line bg-white pr-4 pl-3 text-[14px] font-medium shadow-sm active:bg-quote"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M15 5l-7 7 7 7" />
+            </svg>
+            {words.map.backToList}
+          </button>
+        )}
 
         {someOutside && (
           <div className="flex flex-col gap-1 rounded-xl bg-white/95 px-3 py-2 text-[12px] text-body shadow-sm">
@@ -75,7 +79,7 @@ function MapContent({ onClose, doctors, shownDoctors, days, onOpenDoctor }: MapC
       </div>
 
       {selectedPin && (
-        <div className="absolute inset-x-3 bottom-[max(16px,env(safe-area-inset-bottom))] z-10">
+        <div className="absolute inset-x-3 bottom-[max(16px,env(safe-area-inset-bottom))] z-10 mx-auto max-w-md">
           <MapPreviewCard pin={selectedPin} days={days} onOpen={() => onOpenDoctor(selectedPin.doctor.id)} />
         </div>
       )}
@@ -83,7 +87,12 @@ function MapContent({ onClose, doctors, shownDoctors, days, onOpenDoctor }: MapC
   );
 }
 
-// The map view: full screen, on top of the list
+// The map as a column next to the list on tablets and computers: always there, no "List" button
+export function MapPanel(props: Omit<MapContentProps, "onClose">) {
+  return <MapContent {...props} />;
+}
+
+// The map view on phones: full screen, on top of the list
 export function MapScreen({ open, ...contentProps }: MapScreenProps) {
   useBackButtonClose("view", "map", open, contentProps.onClose);
   useLockPageScroll(open);

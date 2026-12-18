@@ -4,6 +4,7 @@ import express, { type Express } from "express";
 import { networkInterfaces } from "node:os";
 import { config } from "./config.js";
 import { applinkCallbacks } from "./applink/callbacks.js";
+import { startPlusStopper } from "./booking/memberships.js";
 import { bookingRoutes } from "./booking/router.js";
 import { bangladeshTime } from "./log.js";
 
@@ -41,12 +42,14 @@ export function createApp(): Express {
   return app;
 }
 
-// Starts listening for requests and prints a line when ready.
+// Starts listening for requests and prints a line when ready, then starts the hourly FastSerial Plus check
+// (stops memberships whose days are up).
 function start(): void {
   createApp().listen(config.port, config.listenAddress, () => {
     console.log(`FastSerial backend listening on ${config.listenAddress}:${config.port}`);
     if (config.listenAddress === "0.0.0.0") printPhoneAddresses();
   });
+  startPlusStopper();
 }
 
 // For the practice demo over a phone hotspot: prints the address to open on the phone,

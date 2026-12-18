@@ -1,13 +1,13 @@
 /*
-  Talks to our booking server (built by the Backend window), which talks to Applink:
-  sending and checking the sign-in code, starting the ৳2 payment (real Applink takes the
-  money at that moment), checking a payment code (only if the server ever asks for one),
-  and asking whether a booking is confirmed yet.
+  Talks to our booking server (built by the Backend window), which talks to Applink.
+  Two-offer booking (9 Dec): asks which offers the patient can choose (`getOffers`), starts
+  FastSerial Plus (sign-in code, then the code starts Plus and books), books a Plus member's
+  next serial, books pre-book only (no sign-in; a one-time booking pass), and asks whether a
+  booking is confirmed yet. Real Applink takes the money in one step (when the Plus code is typed,
+  or at the member's "Book" / pre-book only's "Pay" tap).
   Every problem comes back as a short code (e.g. "wrong_code"), turned into words on screen.
 */
-
-// The booking fee, in Taka (paid from the Banglalink balance; counts towards the doctor's fee)
-export const BOOKING_FEE = 2;
+import { pretendAnswer, pretendModeOn } from "@/lib/pretendBookingServer";
 
 // Every problem code the screens know how to explain (see words.booking.errors)
 const KNOWN_PROBLEMS = [
@@ -26,6 +26,9 @@ const KNOWN_PROBLEMS = [
   "no_connection",
   "unknown",
   "signed_out",
+  "subscription_failed", // Plus didn't start (two-offer booking)
+  "not_member", // a member booking, but Plus has ended
+  "offer_off", // pre-book only is switched off
 ] as const;
 export type ProblemCode = (typeof KNOWN_PROBLEMS)[number];
 
@@ -65,8 +68,26 @@ function serverAddress(): string {
   return configured;
 }
 
-// Sends one request to the booking server and gives back its answer; throws a BookingProblem if anything goes wrong
+// Turns the server's answer into the result, or throws a BookingProblem for a problem answer
+function readAnswer<T>(status: number, answer: { error?: string }): T {
+  // Problems always come with an error status (4xx/5xx). A normal answer can still mention an "error"
+  // (e.g. a failed booking says why it failed), so that alone doesn't count as a problem.
+  if (status >= 400) {
+    // Trust the server's own problem code first; a "not allowed" answer without one means the pass is no longer valid
+    if (answer.error) throw new BookingProblem(toProblemCode(answer.error));
+    throw new BookingProblem(status === 401 ? "signed_out" : "unknown");
+  }
+  return answer as T;
+}
+
+// Sends one request to the booking server and gives back its answer; throws a BookingProblem if anything goes wrong.
+// TEMPORARY: on the user's Mac with the pretend setting on, the pretend server in the browser answers instead.
 async function ask<T>(path: string, options: { body?: object; pass?: string } = {}): Promise<T> {
+  if (pretendModeOn()) {
+    const pretend = await pretendAnswer(path, options);
+    return readAnswer<T>(pretend.status, pretend.answer);
+  }
+
   const headers: Record<string, string> = {};
   if (options.body) headers["Content-Type"] = "application/json";
   if (options.pass) headers.Authorization = `Bearer ${options.pass}`;
@@ -83,51 +104,150 @@ async function ask<T>(path: string, options: { body?: object; pass?: string } = 
   }
 
   const answer = (await response.json().catch(() => ({}))) as { error?: string };
-  // Problems always come with an error status (4xx/5xx). A normal answer can still mention an "error"
-  // (e.g. a failed booking says why it failed), so that alone doesn't count as a problem.
-  if (!response.ok) {
-    // Trust the server's own problem code first; a "not allowed" answer without one means the pass is no longer valid
-    if (answer.error) throw new BookingProblem(toProblemCode(answer.error));
-    throw new BookingProblem(response.status === 401 ? "signed_out" : "unknown");
+  return readAnswer<T>(response.status, answer);
+}
+
+// The offers a patient can choose from (two-offer booking). Every amount is decided by the server.
+export type OfferId = "plus" | "prebook" | "member";
+
+export type Offer = {
+  id: OfferId;
+  priceBeforeTax: number; // e.g. 70 (for "৳70 + tax")
+  shownPrice: number; // whole taka on the cards and buttons, e.g. 97
+  exactPrice: number; // what Applink takes, e.g. 97.3 (last button only)
+  discount: number; // e.g. 100 (the "SAVE ৳100" badge)
+  payAtChamber: number; // e.g. 1303 (never worked out on the phone)
+  sms: boolean;
+  days?: number; // Plus only: how long it really lasts (1 while testing, 30 at launch)
+  testingCharge: { amount: number; per: "day" | "booking" } | null; // today's real charge, for the "For testing: …" bracket
+};
+
+export type OffersAnswer = {
+  fee: number;
+  member: { plusUntil: string; phoneEnding: string } | null;
+  offers: Offer[];
+};
+
+const OFFER_IDS: OfferId[] = ["plus", "prebook", "member"];
+
+// True for a number the screens can show as an amount (0 or more)
+function isAmount(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
+// Checks one offer from the server; gives null for anything strange, so it can't break the screen
+function toOffer(raw: unknown): Offer | null {
+  if (!raw || typeof raw !== "object") return null;
+  const offer = raw as Record<string, unknown>;
+  const id = OFFER_IDS.find((known) => known === offer.id);
+  const amounts = [offer.priceBeforeTax, offer.shownPrice, offer.exactPrice, offer.discount, offer.payAtChamber];
+  if (!id || !amounts.every(isAmount)) return null;
+  const charge = offer.testingCharge as Record<string, unknown> | null | undefined;
+  const per: "day" | "booking" | null = charge?.per === "day" ? "day" : charge?.per === "booking" ? "booking" : null;
+  const testingCharge = charge && isAmount(charge.amount) && per ? { amount: charge.amount, per } : null;
+  return {
+    id,
+    priceBeforeTax: offer.priceBeforeTax as number,
+    shownPrice: offer.shownPrice as number,
+    exactPrice: offer.exactPrice as number,
+    discount: offer.discount as number,
+    payAtChamber: offer.payAtChamber as number,
+    sms: offer.sms === true,
+    days: isAmount(offer.days) ? offer.days : undefined,
+    testingCharge,
+  };
+}
+
+// Checks the whole offers answer; a strange one counts as "something went wrong"
+function toOffersAnswer(raw: { fee?: unknown; member?: unknown; offers?: unknown }): OffersAnswer {
+  const offers = Array.isArray(raw.offers) ? raw.offers.map(toOffer).filter((offer): offer is Offer => offer !== null) : [];
+  if (offers.length === 0) throw new BookingProblem("unknown");
+  const member = raw.member as Record<string, unknown> | null | undefined;
+  return {
+    fee: isAmount(raw.fee) ? raw.fee : 0,
+    member:
+      member && typeof member.plusUntil === "string"
+        ? { plusUntil: member.plusUntil, phoneEnding: typeof member.phoneEnding === "string" ? member.phoneEnding : "" }
+        : null,
+    offers,
+  };
+}
+
+// Asks which offers this patient can choose for a doctor on a day. With the saved sign-in pass, a
+// FastSerial Plus member gets only the "member" offer; without it, Plus and (when switched on) pre-book only.
+export async function getOffers(doctorId: string, date: string, pass: string | null) {
+  const query = `doctorId=${encodeURIComponent(doctorId)}&date=${encodeURIComponent(date)}`;
+  const raw = await ask<{ fee?: unknown; member?: unknown; offers?: unknown }>(`/api/booking/offers?${query}`, {
+    pass: pass ?? undefined,
+  });
+  return toOffersAnswer(raw);
+}
+
+// FastSerial Plus, step A: texts a sign-in code to this number and holds the spot for 5 minutes (no money moves).
+// `shownText` is the exact wording of the code screen the patient sees next (their agreement record, max 500 letters)
+export function sendPlusCode(phone: string, doctorId: string, date: string, shownText: string) {
+  return ask<{ signInId: string; holdMinutes?: number }>("/api/booking/plus/send-code", {
+    body: { phone, doctorId, date, shownText },
+  });
+}
+
+// The answer to a Plus code: either Plus is starting (wait for the booking), or this number already has Plus
+export type PlusCodeAnswer = {
+  pass: string;
+  phoneEnding?: string;
+  bookingId?: string;
+  status?: "waiting";
+  alreadyMember?: boolean;
+  plusUntil?: string;
+};
+
+// FastSerial Plus, step B: typing the code starts Plus (real Applink takes the money then) and books the serial.
+// Gives the sign-in pass to remember either way.
+export async function checkPlusCode(signInId: string, code: string): Promise<PlusCodeAnswer> {
+  const answer = await ask<PlusCodeAnswer>("/api/booking/plus/check-code", { body: { signInId, code } });
+  if (typeof answer.pass !== "string" || (!answer.alreadyMember && typeof answer.bookingId !== "string")) {
+    throw new BookingProblem("unknown");
   }
-  return answer as T;
+  return answer;
 }
 
-// Step 1: asks the server to text a sign-in code to this number. `shownText` is the exact wording of the
-// number screen, which the server saves as the patient's agreement record (at most 500 letters)
-export function sendSignInCode(phone: string, shownText: string) {
-  return ask<{ signInId: string }>("/api/booking/sign-in/send-code", { body: { phone, shownText } });
-}
-
-// Step 2: checks the sign-in code; gives the pass to remember
-export function checkSignInCode(signInId: string, code: string) {
-  return ask<{ pass: string; phoneEnding: string }>("/api/booking/sign-in/check-code", { body: { signInId, code } });
-}
-
-// Step 3: starts the ৳2 payment for a doctor on a day. With real Applink (and the practice server) the money
-// is taken right now and `needsCode` is false: then we only wait for Banglalink's confirmation.
-// `needsCode` true (or missing, from an older server) means Applink texts a payment code first.
-export function startPayment(pass: string, doctorId: string, date: string) {
-  return ask<{ bookingId: string; amount: number; needsCode?: boolean; status?: "waiting" }>("/api/booking/pay/start", {
-    body: { doctorId, date },
+// A Plus member's next serial: the money is taken at this tap (real Applink). "not_member" = Plus has ended.
+export function bookAsMember(pass: string, doctorId: string, date: string, shownText: string) {
+  return ask<{ bookingId: string; status?: "waiting" }>("/api/booking/member/book", {
+    body: { doctorId, date, shownText },
     pass,
   });
 }
 
-// Step 4 (only when the server asked for a code): checks the payment code; the booking is either confirmed already or waiting for Banglalink
-export function checkPaymentCode(pass: string, bookingId: string, code: string) {
-  return ask<{ status: "waiting" | "confirmed"; serialNumber?: number }>("/api/booking/pay/check-code", {
+// Pre-book only, step A (no sign-in): real Applink takes the money at this call. Gives a one-time
+// `bookingPass` for asking about this booking. `needsCode` true only on the practice server (a payment code).
+// "offer_off" = pre-book only is switched off on the server.
+export async function startPrebook(phone: string, doctorId: string, date: string, shownText: string) {
+  const answer = await ask<{ bookingId?: string; bookingPass?: string; needsCode?: boolean }>("/api/booking/prebook/start", {
+    body: { phone, doctorId, date, shownText },
+  });
+  if (typeof answer.bookingId !== "string" || typeof answer.bookingPass !== "string") throw new BookingProblem("unknown");
+  return { bookingId: answer.bookingId, bookingPass: answer.bookingPass, needsCode: answer.needsCode === true };
+}
+
+// Pre-book only, step B (only when the server asked for a code): checks the payment code with the booking pass
+export function checkPrebookCode(bookingPass: string, bookingId: string, code: string) {
+  return ask<{ status: "waiting" | "confirmed"; serialNumber?: number }>("/api/booking/prebook/check-code", {
     body: { bookingId, code },
-    pass,
+    pass: bookingPass,
   });
 }
 
-// Step 5: asks whether a waiting booking is confirmed yet
+// Asks whether a waiting booking is confirmed yet (with the sign-in pass, or a pre-book only booking pass)
 export function getBookingStatus(pass: string, bookingId: string) {
-  return ask<{ status: "waiting" | "confirmed" | "failed"; serialNumber?: number; error?: string }>(
-    `/api/booking/bookings/${encodeURIComponent(bookingId)}`,
-    { pass },
-  );
+  return ask<{
+    status: "waiting" | "confirmed" | "failed";
+    serialNumber?: number;
+    error?: string;
+    offer?: OfferId | "basic";
+    payAtChamber?: number;
+    sms?: boolean;
+  }>(`/api/booking/bookings/${encodeURIComponent(bookingId)}`, { pass });
 }
 
 // Turns the "error" on a failed booking into one of our problem codes
