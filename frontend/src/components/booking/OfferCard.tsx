@@ -22,20 +22,21 @@ export function OfferCard({ offer, busy, onChoose }: OfferCardProps) {
   const id = offer.id;
   const price = formatFee(offer.shownPrice);
   const name = words.booking.offerName[id];
+  const save = formatFee(offer.discount);
 
   return (
     <section aria-label={name} className="flex flex-col gap-3 rounded-2xl border border-line bg-white px-4 py-4">
       <div className="flex items-center justify-between gap-3">
         <h3 className="m-0 text-[17px] font-semibold leading-snug">{name}</h3>
         <span className="flex-none rounded-full bg-brand-soft px-2.5 py-1 text-[12px] font-bold tracking-wide text-brand-ink">
-          {words.booking.save(formatFee(offer.discount))}
+          {words.booking.save(save)}
         </span>
       </div>
 
       <div className="text-[15px] font-semibold">{words.booking.prebookNow(price)}</div>
 
       <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-[14px] leading-snug">
-        {words.booking.offerIncludes[id].map((line) => (
+        {words.booking.offerIncludes[id](save).map((line) => (
           <li key={line} className="flex gap-2">
             <span aria-hidden="true" className="w-3 flex-none font-bold text-brand">
               +

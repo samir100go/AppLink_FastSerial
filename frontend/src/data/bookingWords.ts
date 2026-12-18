@@ -32,20 +32,19 @@ export const bookingWords = {
   save: (amount: string) => `SAVE ${amount}`,
   // e.g. "Pre-book now: ৳97" (whole taka; the exact amount only shows on the last button)
   prebookNow: (amount: string) => `Pre-book now: ${amount}`,
-  // What each offer includes (shown with +). "30 days" is the launch length: while testing, the real
-  // length shows in the "For testing: …" bracket on the last button instead (the user's choice 9C)
+  // What each offer includes (shown with +), in the user's words (18 Dec).
+  // `save` is the discount from the server, e.g. "Save ৳100 on the doctor's fee"
   offerIncludes: {
-    plus: [
-      "SMS confirmation",
-      "Reminder before your visit",
+    plus: (save: string) => [
+      `Save ${save} on the doctor's fee`,
+      "SMS confirmation of your serial",
+      "Reminder SMS before your visit",
       "Cancel by SMS",
       "Waitlist SMS when a serial opens up",
-      "1 follow-up with the doctor by chat",
-      "Check-in SMS after your visit",
-      "Rate your doctor by SMS",
-      "Stops by itself after 30 days",
+      "Review your doctor by SMS",
+      "1 follow-up chat with the doctor",
     ],
-    prebook: ["Serial number on screen"],
+    prebook: (save: string) => [`Save ${save} on the doctor's fee`],
   },
   // What each offer leaves out (shown with −)
   offerLeavesOut: { plus: [] as string[], prebook: ["No SMS features"] },
@@ -58,11 +57,8 @@ export const bookingWords = {
   payAtChamber: (amount: string) => `Pay ${amount} at the chamber`,
 
   // The bracket on the last button while Applink charges testing prices (from the server's testingCharge;
-  // the user's wording, 9C), e.g. "(For testing: Applink charges ৳1.39 a day; Plus stops after 1 day)"
-  testingPerDay: (amount: string, days?: number) =>
-    days
-      ? `(For testing: Applink charges ${amount} a day; Plus stops after ${days} ${days === 1 ? "day" : "days"})`
-      : `(For testing: Applink charges ${amount} a day)`,
+  // the user's wording), e.g. "(For testing: Applink charges ৳1.39 a day)"
+  testingPerDay: (amount: string) => `(For testing: Applink charges ${amount} a day)`,
   testingPerBooking: (amount: string) => `(For testing: Applink charges ${amount})`,
 
   // The Plus code screen (two-offer booking, step 2), e.g. "Enter the code we texted to 019•••••678"

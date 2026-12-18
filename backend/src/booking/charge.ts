@@ -71,6 +71,7 @@ export function describe(booking: BookingRow): { status: string; serialNumber?: 
   if (booking.status === "confirmed") return { status: "confirmed", serialNumber: booking.serial_number ?? undefined };
   if (booking.status === "failed") return { status: "failed", error: booking.failure ?? "payment_failed" };
   if (booking.status === "expired") return { status: "failed", error: "code_expired" };
+  if (booking.status === "cancelled") return { status: "failed", error: "cancelled" }; // cancelled by SMS
   return { status: "waiting" };
 }
 

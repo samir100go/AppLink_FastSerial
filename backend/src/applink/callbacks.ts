@@ -8,13 +8,16 @@
 // {"statusCode":"S1000","statusDetail":"Success"}, even if the message looks wrong,
 // and do the real work afterwards. The real work: saving a note to the log for every message;
 // for payment results, confirming the booking (serial number + SMS); for sign-up notices and incoming SMS,
-// keeping each patient's latest hidden ID (booking/subscribers.ts). SMS replies come later.
+// keeping each patient's latest hidden ID (booking/subscribers.ts) cancelling, the waitlist and reviews by SMS (booking/cancel.ts, waitlist.ts, reviews.ts).
 import { Router, text, type NextFunction, type Request, type Response } from "express";
 import { timingSafeEqual } from "node:crypto";
 import { config } from "../config.js";
 import { writeLogLine } from "../log.js";
+import { onCancelText } from "../booking/cancel.js";
 import { settlePayment } from "../booking/confirm.js";
+import { onReviewText } from "../booking/reviews.js";
 import { onIncomingSms, onSubscriptionChange } from "../booking/subscribers.js";
+import { offerEarlierSerial, onSwitchText } from "../booking/waitlist.js";
 import type { IncomingSms, PaymentResultMessage, SubscriptionNotification } from "./types.js";
 
 const SUCCESS = { statusCode: "S1000", statusDetail: "Success" } as const;
@@ -137,11 +140,18 @@ applinkCallbacks.use(requireSecret);
 // Read every message as plain text first, so a broken message can't crash anything.
 applinkCallbacks.use(text({ type: () => true, limit: "100kb" }));
 
-// A patient's SMS also updates their hidden ID if it changed (not for delivery reports sent here by mistake).
+// A patient's SMS also updates their hidden ID if it changed, "serial cancel 1" cancels a booking
+// (booking/cancel.ts) and offers its serial to the waitlist, "serial switch 1" takes such an offer
+// (booking/waitlist.ts), and "serial Rahim 5 Very kind" is a review (booking/reviews.ts). Not for delivery reports sent here by mistake.
 applinkCallbacks.post(
   "/sms/receive",
   acknowledgeThenRecord(smsReceiveKind, async (body) => {
-    if (!looksLikeDeliveryReport(body)) await onIncomingSms(body as IncomingSms);
+    if (looksLikeDeliveryReport(body)) return;
+    await onIncomingSms(body as IncomingSms);
+    const freed = await onCancelText(body as IncomingSms);
+    if (freed) await offerEarlierSerial(freed);
+    await onSwitchText(body as IncomingSms);
+    await onReviewText(body as IncomingSms);
   }),
 );
 applinkCallbacks.post("/sms/report", acknowledgeThenRecord("sms-delivery-report"));

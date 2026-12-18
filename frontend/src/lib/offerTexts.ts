@@ -11,7 +11,7 @@ import { formatDayMonth, formatExactFee, formatFee } from "@/lib/days";
 export type PayTexts = {
   lines: string[];
   button: string;
-  buttonNote: string | null; // e.g. "(For testing: Applink charges ৳1.39 a day; Plus stops after 1 day)"
+  buttonNote: string | null; // e.g. "(For testing: Applink charges ৳1.39 a day)"
   atChamber: string; // e.g. "Pay ৳803 at the chamber"
 };
 
@@ -20,7 +20,7 @@ export function testingNote(offer: Offer): string | null {
   const charge = offer.testingCharge;
   if (!charge) return null;
   const amount = formatExactFee(charge.amount);
-  return charge.per === "day" ? words.booking.testingPerDay(amount, offer.days) : words.booking.testingPerBooking(amount);
+  return charge.per === "day" ? words.booking.testingPerDay(amount) : words.booking.testingPerBooking(amount);
 }
 
 // The Plus code screen: "Typing this code starts FastSerial Plus: ৳97.30 …", "Start Plus & book · ৳97.30"

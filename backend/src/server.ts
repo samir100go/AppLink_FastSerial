@@ -5,7 +5,10 @@ import { networkInterfaces } from "node:os";
 import { config } from "./config.js";
 import { applinkCallbacks } from "./applink/callbacks.js";
 import { startPlusStopper } from "./booking/memberships.js";
+import { sendDueReminders } from "./booking/reminders.js";
+import { askForReviews } from "./booking/reviews.js";
 import { bookingRoutes } from "./booking/router.js";
+import { note } from "./booking/http.js";
 import { bangladeshTime } from "./log.js";
 
 // Builds the small page shown at the server's main address, so anyone can check the server is up.
@@ -43,13 +46,30 @@ export function createApp(): Express {
 }
 
 // Starts listening for requests and prints a line when ready, then starts the hourly FastSerial Plus check
-// (stops memberships whose days are up).
+// (stops memberships whose days are up) and the evening SMS.
 function start(): void {
   createApp().listen(config.port, config.listenAddress, () => {
     console.log(`FastSerial backend listening on ${config.listenAddress}:${config.port}`);
     if (config.listenAddress === "0.0.0.0") printPhoneAddresses();
   });
   startPlusStopper();
+  startEveningSms();
+}
+
+// Looks every minute whether evening SMS are due: reminders at 6 PM, questions for a review at 10 PM
+// (Bangladesh time). One look at a time.
+function startEveningSms(): void {
+  let busy = false;
+  setInterval(() => {
+    if (busy) return;
+    busy = true;
+    sendDueReminders()
+      .then(() => askForReviews())
+      .catch((error: unknown) => note(`Evening SMS problem: ${error instanceof Error ? error.message : String(error)}`))
+      .finally(() => {
+        busy = false;
+      });
+  }, 60_000).unref();
 }
 
 // For the practice demo over a phone hotspot: prints the address to open on the phone,

@@ -1,6 +1,6 @@
 /*
   The big red button on the booking screens, with an optional second line inside it in smaller text
-  (today's testing charge, e.g. "(For testing: Applink charges ৳1.39 a day; Plus stops after 1 day)")
+  (today's testing charge, e.g. "(For testing: Applink charges ৳1.39 a day)")
   and "Pay ৳X at the chamber" under it. Used on the offer cards, the Plus code screen and the member screen.
 */
 import { primaryButton } from "@/components/booking/bookingStyles";

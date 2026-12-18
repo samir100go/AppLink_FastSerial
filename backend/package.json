@@ -13,7 +13,8 @@
     "start:hotspot": "LISTEN_ADDRESS=0.0.0.0 node dist/server.js",
     "test:callbacks": "bash scripts/test-callbacks.sh",
     "practice-applink": "node \"$HOME/.claude/plugins/marketplaces/applink/scripts/mock-applink.mjs\" --port 8089",
-    "check:applink": "tsc && node dist/applink/check.js"
+    "check:applink": "tsc && node dist/applink/check.js",
+    "remind:now": "node dist/booking/remindNow.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.2",
